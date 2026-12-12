@@ -6,7 +6,7 @@ Läuft auf iPhone und Android, wird auf den Home-Bildschirm gelegt. Kein Server,
 - **Übersicht:** Ampel, Akku, Klingelton, letzte Benutzung, Anrufe, RustDesk, offene Meldungen, Berichte, Version
 - **Logbuch:** Tag wählen, filtern, suchen
 - **Fernwartung:** Weck-SMS, RustDesk, Befehle über Internet (wie `befehl.sh`) oder per SMS
-- **Verlauf:** Akku, Display-Zeit, Anrufe
+- **Verlauf:** Akku, Empfangsstärke, Ausfälle von Telefonnetz und mobilen Daten, Display-Zeit, Anrufe
 - **Assistent:** freie Fragen in eigenen Worten (Claude), Knopf oben rechts auf jeder Seite
 
 ## Wo die Daten herkommen

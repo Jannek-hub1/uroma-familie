@@ -1,14 +1,14 @@
 :root {
   color-scheme: light dark;
   --grund: #f2f2f7; --karte: #ffffff; --text: #191919; --leise: #62626a; --linie: #e3e3e8; --feld: #f2f2f7;
-  --akzent: #23771a; --auf-akzent: #ffffff; --reihe: #257de0; --raster: #e6e6ea;
+  --akzent: #23771a; --auf-akzent: #ffffff; --reihe: #257de0; --raster: #e6e6ea; --band: #a9d8ac; --halb: #d98a00;
   --gruen: #1d7a2c; --gruen-grund: #e3f5e4; --gelb: #865300; --gelb-grund: #fff1d2; --rot: #b3261e; --rot-grund: #fde7e5;
   --leiste: 58px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --grund: #000000; --karte: #1c1c1e; --text: #efefef; --leise: #a3a3aa; --linie: #333338; --feld: #2b2b2f;
-    --akzent: #7bd56f; --auf-akzent: #0c2409; --reihe: #338ced; --raster: #35353a;
+    --akzent: #7bd56f; --auf-akzent: #0c2409; --reihe: #338ced; --raster: #35353a; --band: #2c5f35; --halb: #f5c15c;
     --gruen: #7bd56f; --gruen-grund: #14311a; --gelb: #f5c15c; --gelb-grund: #38290a; --rot: #ff9a91; --rot-grund: #45161a;
   }
 }
@@ -127,6 +127,18 @@ input { width: 100%; font-size: 17px; padding: 12px 14px; border: 1px solid var(
 .zeiger { stroke: var(--leise); stroke-width: 1; }
 .balken { fill: var(--reihe); }
 .blass .balken { opacity: .4; }
+/* Farbe allein entscheidet nie: Ausfälle sind auch höher bzw. flacher und stehen als Text in der Tabelle. */
+.band.da, .legende .da { fill: var(--band); background: var(--band); }
+.band.weg, .legende .weg { fill: var(--rot); background: var(--rot); }
+.band.halb, .legende .halb { fill: var(--halb); background: var(--halb); }
+.band.wlan, .legende .wlan { fill: var(--reihe); background: var(--reihe); }
+.band.aus, .legende .aus { fill: var(--leise); background: var(--leise); }
+.band.unbekannt, .legende .unbekannt { fill: var(--raster); background: var(--raster); }
+.band-marke { fill: none; stroke: var(--text); stroke-width: 1.5; }
+.legende { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 13px; color: var(--leise); }
+.legende span { display: inline-flex; align-items: center; gap: 6px; }
+.legende i { width: 12px; height: 12px; border-radius: 3px; }
+.legende .halb { height: 8px; }
 .tabelle { margin-top: 8px; font-size: 14px; }
 .tabelle summary { color: var(--akzent); font-weight: 600; padding: 8px 0; }
 table { border-collapse: collapse; width: 100%; }

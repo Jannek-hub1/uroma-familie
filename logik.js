@@ -98,7 +98,7 @@ export function istBenutzung(e) {
 /** Aus allen Einträgen (älteste zuerst) den letzten bekannten Stand. */
 export function zustand(eintraege) {
   const z = { akku: null, klingelton: null, internet: null, version: null, rustdesk: null, benutzt: null, letzter: null,
-    anzeige: null, smsApp: null };
+    anzeige: null, smsApp: null, empfang: null };
   let stufe = null;
   for (const e of eintraege) {
     const t = e.text;
@@ -126,6 +126,7 @@ export function zustand(eintraege) {
     }
     if ((m = /Display heute (.+?) an, (\d+)× eingeschaltet/.exec(t))) z.anzeige = { minuten: anzeigeMinuten(m[1]), mal: +m[2], zeit: e.zeit };
     if ((m = /SMS-App: ([^,·]+), RCS (an|aus)/.exec(t))) z.smsApp = { name: m[1].trim(), rcs: m[2] === 'an' };
+    z.empfang = empfangAus(e) || z.empfang;
     if (istBenutzung(e)) z.benutzt = e.zeit;
   }
   return z;
@@ -195,6 +196,66 @@ export function auffaelligkeiten({ z, kontakt, jetzt, heute, meldungen }) {
 }
 
 /** Akku-Punkte für die Kurve. */
+/** „… · Empfang 3 von 4 (4G, -98 dBm) · …“ – steht seit Version 26 in der stündlichen Zeile. */
+function empfangAus(e) {
+  const m = beginnt(e.text, 'Akku', 'App gestartet', 'Fernwartung ') && /Empfang (\d) von 4(?: \(([^)]*)\))?/.exec(e.text);
+  return m ? { x: e.zeit, y: +m[1], mehr: m[2] || '' } : null;
+}
+export const empfangPunkte = (eintraege) => eintraege.map(empfangAus).filter(Boolean);
+
+const internetArt = (t) => (t.startsWith('keins') ? 'weg' : t.includes('ohne Verbindung') ? 'halb' : t.startsWith('WLAN') ? 'wlan' : t.startsWith('mobile Daten') ? 'da' : 'unbekannt');
+
+/**
+ * Wann gab es Telefonnetz (funk) und Internet (netz)? Je eine lückenlose Folge [{von, bis, art}].
+ * art: da, weg, halb (verbunden, aber ohne Verbindung nach draußen), wlan, aus (Handy aus), unbekannt.
+ */
+export function netzVerlauf(eintraege) {
+  const funk = [], netz = [];
+  if (!eintraege.length) return { funk, netz };
+  const setze = (spur, art, zeit) => {
+    const a = spur.at(-1);
+    if (a?.art === art) return;
+    if (a) { a.bis = Math.max(a.von, zeit); if (a.bis === a.von) spur.pop(); }
+    if (spur.at(-1)?.art === art) return;
+    spur.push({ von: zeit, bis: zeit, art });
+  };
+  let vorher = eintraege[0].zeit;
+  setze(funk, 'da', vorher); setze(netz, 'unbekannt', vorher);
+  for (const e of eintraege) {
+    const t = e.text;
+    if (e.zeit - vorher > 6 * STUNDE) {
+      const a = netz.at(-1).art;
+      for (const spur of [funk, netz]) setze(spur, 'unbekannt', vorher);
+      setze(funk, 'da', e.zeit); setze(netz, a === 'aus' ? 'unbekannt' : a, e.zeit);
+    }
+    vorher = e.zeit;
+    const start = t.startsWith('App gestartet');
+    if (t.startsWith('Handy wird ausgeschaltet')) { setze(funk, 'aus', e.zeit); setze(netz, 'aus', e.zeit); continue; }
+    if (t.startsWith('Kein Empfang')) setze(funk, 'weg', e.zeit);
+    else if (t.startsWith('Empfang wieder da') || start || (t.startsWith('Akku ') && funk.at(-1).art === 'aus')) setze(funk, 'da', e.zeit);
+    const m = /^Internet: (.+)$/.exec(t) || (beginnt(t, 'Akku', 'App gestartet', 'Fernwartung ') && /Internet: ([^·,]+)/.exec(t));
+    if (!m) continue;
+    const art = internetArt(m[1]);
+    // Gleich nach dem Einschalten ist noch nie Internet da – das gehört zum Neustart, nicht zu den Ausfällen.
+    if (start && art === 'weg' && t.includes('gerade eingeschaltet')) setze(netz, 'aus', e.zeit);
+    else if (netz.length === 1 && netz[0].art === 'unbekannt' && e.zeit - netz[0].von < 3 * STUNDE) netz[0].art = art;
+    else setze(netz, art, e.zeit);
+  }
+  for (const spur of [funk, netz]) spur.at(-1).bis = vorher;
+  return { funk, netz };
+}
+
+/** Zusammenhängende Ausfälle (weg oder halb) zwischen von und bis. */
+export function ausfaelle(spur, von, bis) {
+  const a = [];
+  for (const s of spur) {
+    if ((s.art !== 'weg' && s.art !== 'halb') || s.bis < von || s.von >= bis) continue;
+    const x = { von: Math.max(s.von, von), bis: Math.min(s.bis, bis) };
+    if (a.length && a.at(-1).bis === x.von) a.at(-1).bis = x.bis; else a.push(x);
+  }
+  return a;
+}
+
 export function akkuPunkte(eintraege) {
   const p = [];
   for (const e of eintraege) {

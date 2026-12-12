@@ -3,6 +3,8 @@ import { berlin, datumText, uhr, befehlAnhaengen, TAG } from './logik.js';
 
 const PERSONEN = ['Erika', 'Max', 'Sabine', 'Thomas'];
 
+const empfang = (n) => { const b = [3, 3, 4, 3, 2][n % 5]; return `Empfang ${b} von 4 (4G, -${125 - b * 10 + (n % 4)} dBm)`; };
+
 function tagText(datum, nr, bis) {
   const z = [];
   const add = (hhmm, text, art = 'i') => { if (hhmm <= bis) z.push(`${hhmm}:${String((nr * 7 + z.length * 13) % 60).padStart(2, '0')}|${art}|${text}`); };
@@ -16,7 +18,7 @@ function tagText(datum, nr, bis) {
     akku = laedt ? Math.min(100, akku + 35) : akku - 2 - ((nr + h) % 3);
     const anteil = h < 9 ? 0 : Math.round((minutenAm * (h - 8)) / 15);
     zeilen.push([`${String(h).padStart(2, '0')}:${String((nr * 11 + h) % 50).padStart(2, '0')}`,
-      `Akku ${akku} %${laedt ? ' (am Ladekabel)' : ''} · Klingelton 7 von 7 · Internet: mobile Daten · Display heute ${anteil ? `${anteil}:00 Min.` : '0 s'} an, ${anteil ? h - 7 : 0}× eingeschaltet · RustDesk: Akku-Ausnahme ja, Dienst läuft`]);
+      `Akku ${akku} %${laedt ? ' (am Ladekabel)' : ''} · Klingelton 7 von 7 · Internet: mobile Daten · ${empfang(nr + h * 2)} · Display heute ${anteil ? `${anteil}:00 Min.` : '0 s'} an, ${anteil ? h - 7 : 0}× eingeschaltet · RustDesk: Akku-Ausnahme ja, Dienst läuft`]);
   }
   zeilen.push(['08:31', 'Ladekabel abgezogen (100 %)'], ['08:33', 'Display an'], ['08:33', 'Sperrbildschirm: „Öffnen“ getippt'], ['08:33', 'Seite: Startseite'],
     ['10:12', `Anruf von ${wer(0)} klingelt – Klingelton 7 von 7, Bildschirm war aus`], ['10:12', '„Annehmen“ getippt'],
@@ -24,6 +26,7 @@ function tagText(datum, nr, bis) {
     ['14:05', `Signal von ${wer(1)} (1 neue Nachricht)`], ['14:11', 'Seite: Nachrichten'], ['14:12', `Signal an ${wer(1)} gesendet`],
     ['16:40', `Anruf an ${wer(2)}`], ['16:52', `Anruf mit ${wer(2)} beendet, Dauer 11:08`], ['20:58', 'Ladekabel angesteckt (46 %)']);
   if (nr % 3 === 1) zeilen.push(['11:48', `Anruf von ${wer(3)} klingelt – Klingelton 7 von 7, Bildschirm war aus`], ['11:49', `Verpasster Anruf von ${wer(3)}`], ['14:10', 'Verpasste Anrufe angesehen (1 neu)']);
+  if (nr === 2) zeilen.push(['13:20', 'Internet: keins'], ['13:21', 'Kein Empfang (Mobilfunknetz weg)'], ['13:58', 'Empfang wieder da (war etwa 37 Min. weg)'], ['13:59', 'Internet: mobile Daten (ohne Verbindung nach draußen)'], ['14:20', 'Internet: mobile Daten']);
   if (nr === 3) zeilen.push(['19:02', 'Update gefunden: Version 23 → 24 (intern 62 → 64), wird geladen'], ['19:03', 'App gestartet (Version 24) – vorher beendet wegen Update'], ['19:03', 'Update installiert']);
   if (nr === 1) zeilen.push(['20:02', 'Fernwartung (Logbuch-Repository Nr. 1): status'], ['20:03', 'Fernwartung status: Akku 48 %, Internet: mobile Daten, Version 24, RustDesk: Akku-Ausnahme ja, Dienst läuft.']);
   zeilen.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).forEach(([t, x]) => add(t, x));

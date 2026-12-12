@@ -2,7 +2,7 @@
 import * as L from './logik.js';
 import { GitHub, TESTBETRIEB, KI_API } from './github.js';
 import { Beispiel } from './beispiel.js';
-import { kurve, saeulen } from './diagramm.js';
+import { kurve, saeulen, zeitband } from './diagramm.js';
 import { Gespraech, MODELLE, schluesselPruefen as kiPruefen, standText } from './assistent.js';
 
 const REPO = 'Jannek-hub1/uroma-handy-logbuch';
@@ -209,7 +209,7 @@ function uebersicht() {
     feld('ton', 'Klingelton', !z.klingelton ? '–' : z.klingelton.stumm ? 'stumm' : z.klingelton.stufe == null ? 'an' : `${z.klingelton.stufe} von 7`, z.klingelton && !z.klingelton.stumm && z.klingelton.stufe > L.KLINGELTON_LEISE ? 'gut hörbar' : null),
     feld('hand', 'Benutzt', z.benutzt ? (jetzt - z.benutzt < 12 * L.STUNDE ? L.vor(jetzt - z.benutzt) : L.wann(z.benutzt, jetzt)) : '–', heute.anzeige != null ? `heute ${Math.round(heute.anzeige)} Min. Display an` : null),
     feld('telefon', 'Anrufe heute', String(anrufe), heute.verpasst ? `${heute.verpasst} verpasst` : anrufe ? `${Math.round(heute.telefonSekunden / 60)} Min. telefoniert` : null),
-    feld('netz', 'Internet', z.internet ? z.internet.text.replace(/ \(.*/, '') : '–', z.internet ? `Stand ${L.uhr(z.internet.zeit)} Uhr` : null),
+    feld('netz', 'Internet', z.internet ? z.internet.text.replace(/ \(.*/, '') : '–', z.empfang ? `Empfang ${z.empfang.y} von 4` : z.internet ? `Stand ${L.uhr(z.internet.zeit)} Uhr` : null),
     feld('fern', 'RustDesk', !z.rustdesk ? '–' : z.rustdesk.ausnahme && z.rustdesk.dienst ? 'bereit' : 'Problem', z.rustdesk ? `Stand ${L.uhr(z.rustdesk.zeit)} Uhr` : null));
 
   const letzte = alleEintraege().filter((e) => e.zeit > jetzt - L.TAG && L.istWichtig(e)).slice(-5).reverse();
@@ -327,6 +327,25 @@ function fernwartung() {
 
 // --- Verlauf ---
 
+const FUNK = { da: 'Netz da', weg: 'Kein Empfang', aus: 'Handy aus', unbekannt: 'Keine Angabe' };
+const NETZ = { da: 'Mobile Daten', weg: 'Kein Internet', halb: 'Verbunden, aber nichts geht durch', wlan: 'WLAN', aus: 'Handy aus', unbekannt: 'Keine Angabe' };
+
+function bandKarte(titel, spur, arten, tage, jetzt) {
+  const anfang = (d) => Date.parse(d + 'T00:00:00Z');
+  const tag = (z) => `${L.wochentag(L.datumText(z)).slice(0, 2)}., ${L.kurzDatum(L.datumText(z))}`;
+  const dauer = (ms) => (ms < 60e3 ? 'unter 1 Min.' : ms < L.STUNDE ? `${Math.round(ms / 60e3)} Min.` : `${Math.floor(ms / L.STUNDE)} Std. ${Math.round((ms % L.STUNDE) / 60e3)} Min.`);
+  const zeilen = tage.map((d) => ({ name: d === L.datumText(jetzt) ? 'heute' : L.wochentag(d).slice(0, 2), von: anfang(d),
+    stuecke: spur.filter((c) => c.bis > anfang(d) && c.von < anfang(d) + L.TAG).map((c) => {
+      const von = Math.max(c.von, anfang(d)), bis = Math.min(c.bis, anfang(d) + L.TAG);
+      return { von, bis, art: c.art, text: `${tag(von)}, ${L.uhr(von)} bis ${bis === anfang(d) + L.TAG ? '24:00' : L.uhr(bis)} Uhr: ${arten[c.art]}` };
+    }) }));
+  const aus = L.ausfaelle(spur, anfang(tage[0]), jetzt + L.STUNDE);
+  const summe = aus.reduce((a, c) => a + c.bis - c.von, 0);
+  return karte(titel, zeitband({ tage: zeilen, arten, beschreibung: `${titel}: ${aus.length} Ausfälle`, kopf: ['Ausfall', 'Dauer'],
+    zeilen: aus.slice().reverse().map((c) => [`${tag(c.von)}, ${L.uhr(c.von)} Uhr`, dauer(c.bis - c.von)]),
+    ruhe: aus.length ? `${aus.length} ${aus.length === 1 ? 'Ausfall' : 'Ausfälle'}, zusammen ${dauer(summe)}` : 'Keine Ausfälle' }));
+}
+
 function verlauf() {
   if (!daten.tage.length) return [kopf('Verlauf'), fehlerKarte() || platzhalter()];
   const jetzt = L.berlin(), heute = L.datumText(jetzt);
@@ -337,6 +356,8 @@ function verlauf() {
   const std = (min) => (min >= 60 ? `${Math.floor(min / 60)} Std. ${Math.round(min % 60)} Min.` : `${Math.round(min)} Min.`);
   const von = Date.parse(L.datumText(jetzt - 2 * L.TAG) + 'T00:00:00Z');
   const punkte = L.akkuPunkte(alleEintraege()).filter((p) => p.x >= von).map((p) => ({ ...p, text: `${L.tagName(L.datumText(p.x), jetzt)}, ${L.uhr(p.x)} Uhr: ${p.y} %${p.laedt ? ', lädt' : ''}` }));
+  const empfang = L.empfangPunkte(alleEintraege()).filter((p) => p.x >= von).map((p) => ({ ...p, text: `${L.tagName(L.datumText(p.x), jetzt)}, ${L.uhr(p.x)} Uhr: ${p.y} von 4 Balken${p.mehr ? ` (${p.mehr})` : ''}` }));
+  const band = L.netzVerlauf(alleEintraege());
   const mittel = (f) => { const v = werte.slice(0, -1).filter((x) => x.w && f(x.w) != null).map((x) => f(x.w)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
   const anrufe = (w) => w.eingehend + w.ausgehend;
   const anrufText = (w) => `${anrufe(w)}${anrufe(w) === 1 ? ' Anruf' : ' Anrufe'}${w.verpasst ? `, ${w.verpasst} verpasst` : ''}, ${Math.round(w.telefonSekunden / 60)} Min. telefoniert`;
@@ -348,6 +369,14 @@ function verlauf() {
       beschreibung: 'Akkustand der letzten 3 Tage in Prozent', kopf: ['Zeit', 'Akku'], zeile: (p) => { const [a, b] = p.text.split(/: (?=\d+ %)/); return [a, b]; },
       ruhe: `Jetzt ${punkte.at(-1).y} %, niedrigster Wert ${Math.min(...punkte.map((p) => p.y))} %`,
     }) : h('p', { klasse: 'leer' }, 'Noch zu wenige Werte.')),
+    karte('Empfang, letzte 3 Tage', empfang.length > 1 ? kurve({
+      punkte: empfang, von, bis: jetzt, max: 4, einheit: '', luecke: 6 * L.STUNDE,
+      marken: tage.slice(-3).map((d) => ({ x: Date.parse(d + 'T00:00:00Z'), text: L.tagName(d, jetzt) })),
+      beschreibung: 'Empfangsstärke der letzten 3 Tage, 0 bis 4 Balken', kopf: ['Zeit', 'Empfang'], zeile: (p) => p.text.split(/: (?=\d von)/),
+      ruhe: `Jetzt ${empfang.at(-1).y} von 4 Balken${empfang.at(-1).mehr ? ` (${empfang.at(-1).mehr})` : ''}, schwächster Wert ${Math.min(...empfang.map((p) => p.y))}`,
+    }) : h('p', { klasse: 'leer' }, 'Wie stark der Empfang ist, schreibt das Handy erst mit der nächsten Version der Uroma-App mit. Ausfälle stehen schon jetzt darunter.')),
+    bandKarte('Telefonnetz, letzte 7 Tage', band.funk, FUNK, tage, jetzt),
+    bandKarte('Mobile Daten, letzte 7 Tage', band.netz, NETZ, tage, jetzt),
     karte('Display an in Minuten, letzte 7 Tage', saeulen({
       werte: werte.map(({ d, w }) => ({ name: name(d), lang: lang(d), wert: w?.anzeige ?? null, text: `${lang(d)}: ${w?.anzeige != null ? std(w.anzeige) : 'keine Angabe'}` })),
       einheit: '', kurz: (v) => String(Math.round(v)), beschreibung: 'Minuten mit eingeschaltetem Display pro Tag', kopf: ['Tag', 'Display an'], ruhe: `Im Schnitt ${std(tmAnz)} am Tag (ohne heute)`,

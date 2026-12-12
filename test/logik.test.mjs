@@ -85,3 +85,20 @@ test('Berliner Wanduhr, auch im Sommer', () => {
   assert.equal(L.uhr(L.berlin(new Date('2026-07-12T22:30:00Z'))), '00:30');
   assert.equal(L.datumText(L.berlin(new Date('2026-07-12T22:30:00Z'))), '2026-07-13');
 });
+
+test('Netz und mobile Daten: Ausfälle, Neustart, Lücken', () => {
+  const e = L.zeilenLesen('2026-12-03', ['00:30:00|i|Akku 90 % · Internet: mobile Daten · Display heute 0 s an, 0× eingeschaltet', '02:00:00|i|Internet: keins',
+    '02:01:00|i|Internet: mobile Daten (ohne Verbindung nach draußen)', '02:03:00|i|Kein Empfang (Mobilfunknetz weg)', '02:13:00|i|Empfang wieder da (war etwa 11 Min. weg)', '02:16:00|i|Internet: mobile Daten',
+    '04:00:00|i|Handy wird ausgeschaltet', '04:01:00|i|App gestartet (Version 13) – Handy wurde gerade eingeschaltet · Display an · Internet: keins · 227,0 GB frei', '04:01:20|i|Internet: mobile Daten',
+    '12:00:00|i|Akku 80 % · Internet: mobile Daten · Empfang 2 von 4 (4G, -108 dBm) · Display heute 0 s an, 0× eingeschaltet', '13:00:00|i|Internet: WLAN', '13:30:00|i|Display an'].join('\n'));
+  const { funk, netz } = L.netzVerlauf(e);
+  const kurz = (s) => s.map((c) => `${L.uhr(c.von)} ${c.art}`);
+  assert.deepEqual(kurz(funk), ['00:30 da', '02:03 weg', '02:13 da', '04:00 aus', '04:01 da', '04:01 unbekannt', '12:00 da']);
+  assert.deepEqual(kurz(netz), ['00:30 da', '02:00 weg', '02:01 halb', '02:16 da', '04:00 aus', '04:01 unbekannt', '12:00 da', '13:00 wlan']);
+  for (const s of [funk, netz]) s.forEach((c, i) => assert.equal(c.bis, s[i + 1]?.von ?? e.at(-1).zeit));
+  const tag = Date.parse('2026-12-03T00:00:00Z');
+  assert.deepEqual(L.ausfaelle(netz, tag, tag + L.TAG).map((a) => (a.bis - a.von) / 60e3), [16]);
+  assert.deepEqual(L.empfangPunkte(e).map((p) => [p.y, p.mehr]), [[2, '4G, -108 dBm']]);
+  assert.equal(L.zustand(e).empfang.y, 2);
+  assert.deepEqual(L.netzVerlauf([]), { funk: [], netz: [] });
+});

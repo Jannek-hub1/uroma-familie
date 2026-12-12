@@ -36,7 +36,7 @@ const WERKZEUGE = [
     description: 'Sucht in den letzten Tagen des Logbuchs nach Zeilen, die einen der Begriffe enthalten (Groß- und Kleinschreibung egal). Gut für Fragen wie „Wann hat Erika zuletzt angerufen?“. Gibt die neuesten Treffer zuerst zurück, höchstens 150.',
     input_schema: schema({ begriffe: { type: 'array', items: { type: 'string' }, description: 'z. B. ["Verpasster Anruf"] oder ["Erika"]' }, tage: { type: 'integer', description: 'Wie viele Tage zurück, 1 bis 60' } }) },
   { name: 'tageswerte', strict: true,
-    description: 'Zahlen je Tag: Anrufe ein- und ausgehend, verpasste Anrufe, Telefonminuten, Minuten mit eingeschaltetem Display, niedrigster Akkustand. Für Vergleiche und Entwicklungen über mehrere Tage.',
+    description: 'Zahlen je Tag: Anrufe ein- und ausgehend, verpasste Anrufe, Telefonminuten, Minuten mit eingeschaltetem Display, niedrigster Akkustand, Minuten ohne Telefonnetz und ohne Internet, Empfangsstärke (0 bis 4 Balken). Für Vergleiche und Entwicklungen über mehrere Tage.',
     input_schema: schema({ tage: { type: 'integer', description: 'Wie viele Tage zurück, 1 bis 60' } }) },
   { name: 'meldungen', strict: true,
     description: 'Liest die offenen Meldungen der stündlichen Prüfung und die letzten ausführlichen Berichte über das Handy.',
@@ -73,9 +73,13 @@ export async function werkzeug(name, e, quelle) {
     return `${treffer.length} Treffer${treffer.length > 150 ? ', die neuesten 150' : ''}:\n` + treffer.slice(0, 150).map((x) => `${L.datumText(x.zeit)} ${L.uhr(x.zeit)} ${x.text}`).join('\n');
   }
   if (name === 'tageswerte') {
-    return (await tage(e.tage)).map(({ datum, e: z }) => {
+    const alle = await tage(e.tage);
+    const { funk, netz } = L.netzVerlauf(alle.flatMap((t) => t.e).sort((a, b) => a.zeit - b.zeit));
+    return alle.map(({ datum, e: z }) => {
+      const ab = Date.parse(datum + 'T00:00:00Z'), balken = L.empfangPunkte(z).map((p) => p.y);
+      const ohne = (spur) => { const a = L.ausfaelle(spur, ab, ab + L.TAG); return `${Math.round(a.reduce((x, c) => x + c.bis - c.von, 0) / 60e3)} Min. (${a.length}×)`; };
       const w = L.tagesWerte(z), akku = L.akkuPunkte(z).map((p) => p.y);
-      return `${datum} (${L.wochentag(datum)}): ${w.eingehend} eingehende, ${w.ausgehend} ausgehende, ${w.verpasst} verpasste Anrufe; ${Math.round(w.telefonSekunden / 60)} Min. telefoniert; Display ${w.anzeige == null ? 'unbekannt' : Math.round(w.anzeige) + ' Min.'}; Akku mindestens ${akku.length ? Math.min(...akku) + ' %' : 'unbekannt'}`;
+      return `${datum} (${L.wochentag(datum)}): ${w.eingehend} eingehende, ${w.ausgehend} ausgehende, ${w.verpasst} verpasste Anrufe; ${Math.round(w.telefonSekunden / 60)} Min. telefoniert; Display ${w.anzeige == null ? 'unbekannt' : Math.round(w.anzeige) + ' Min.'}; Akku mindestens ${akku.length ? Math.min(...akku) + ' %' : 'unbekannt'}; ohne Telefonnetz ${ohne(funk)}, ohne Internet ${ohne(netz)}${balken.length ? `, Empfang ${Math.min(...balken)} bis ${Math.max(...balken)} von 4` : ''}`;
     }).join('\n') || 'Keine Tage gefunden.';
   }
   if (name === 'meldungen') {
@@ -200,6 +204,7 @@ export function standText({ z, jetzt, kontakt, heute, probleme, tage, meldungen,
   if (z?.akku) zeilen.push(`Akku: ${z.akku.prozent} %${z.akku.laedt ? ', lädt' : ''} (${L.wann(z.akku.zeit, jetzt)} Uhr)`);
   if (z?.klingelton) zeilen.push(`Klingelton: ${z.klingelton.stumm ? 'stumm' : z.klingelton.stufe == null ? 'an' : z.klingelton.stufe + ' von 7'}`);
   if (z?.internet) zeilen.push(`Internet: ${z.internet.text}`);
+  if (z?.empfang) zeilen.push(`Empfang: ${z.empfang.y} von 4${z.empfang.mehr ? ` (${z.empfang.mehr})` : ''}`);
   if (z?.rustdesk) zeilen.push(`RustDesk: ${z.rustdesk.ausnahme && z.rustdesk.dienst ? 'bereit' : 'Problem'} (im Tiefschlaf des Handys trotzdem „offline“)`);
   if (z?.benutzt) zeilen.push(`Zuletzt benutzt: ${L.wann(z.benutzt, jetzt)} Uhr`);
   if (z?.version) zeilen.push(`App-Version auf dem Handy: ${z.version.nr}${version ? `, neueste: ${version.nr}` : ''}`);

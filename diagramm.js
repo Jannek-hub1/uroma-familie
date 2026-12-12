@@ -103,3 +103,54 @@ export function saeulen({ werte, einheit, beschreibung, kopf, ruhe, kurz }) {
   halter.append(tabelle(kopf, werte.slice().reverse().map((w) => [w.lang ?? w.name, w.wert == null ? 'keine Angabe' : w.text.replace(/^[^:]*: /, '')])));
   return halter;
 }
+
+/**
+ * Eine Zeile je Tag, 0 bis 24 Uhr, mit farbigen Abschnitten.
+ * tage: [{name, von, stuecke: [{von, bis, art, text}]}], arten: {art: Name}; störend sind weg und halb.
+ */
+export function zeitband({ tage, arten, beschreibung, kopf, zeilen, ruhe }) {
+  const { halter, wert, svg } = rahmen(beschreibung);
+  const TAG = 864e5, ZEILE = 24, hoehe = tage.length * ZEILE, stoert = (a) => a === 'weg' || a === 'halb', rang = (a) => (stoert(a) ? 2 : a === 'aus' ? 1 : 0);
+  svg.setAttribute('viewBox', `0 0 ${B} ${OBEN + hoehe + UNTEN}`);
+  const X = (z, t) => LINKS + ((z - t.von) / TAG) * PB;
+  for (let i = 0; i <= 4; i++) {
+    const x = LINKS + (PB / 4) * i;
+    svg.append(s('line', { x1: x, x2: x, y1: OBEN - 4, y2: OBEN + hoehe, class: 'raster' }));
+    svg.append(s('text', { x, y: OBEN + hoehe + 15, class: 'achse', 'text-anchor': i === 4 ? 'end' : i ? 'middle' : 'start' }, i === 4 ? '24 Uhr' : String(i * 6)));
+  }
+  const da = new Set();
+  tage.forEach((t, i) => {
+    const y = OBEN + i * ZEILE;
+    svg.append(s('text', { x: LINKS - 6, y: y + 14, class: 'achse', 'text-anchor': 'end' }, t.name));
+    // Störungen zuletzt und mindestens 3 breit, sonst sieht man zwei Minuten auf 24 Stunden nicht
+    for (const c of [...t.stuecke].sort((a, b) => rang(a.art) - rang(b.art))) {
+      da.add(c.art);
+      const x = X(c.von, t), b = Math.max(stoert(c.art) ? 3 : c.art === 'aus' ? 2 : 0.5, X(c.bis, t) - x), h = c.art === 'halb' ? 10 : 16;
+      svg.append(s('rect', { x: Math.min(x, B - RECHTS - b).toFixed(2), y: y + 2 + (16 - h) / 2, width: b.toFixed(2), height: h, class: `band ${c.art}` }));
+    }
+  });
+  const marke = s('rect', { height: 22, rx: 3, class: 'band-marke', visibility: 'hidden' });
+  svg.append(marke);
+  const zurueck = () => { marke.setAttribute('visibility', 'hidden'); wert.textContent = ruhe; };
+  zurueck();
+  const zeige = (ev) => {
+    const r = svg.getBoundingClientRect(), px = ((ev.clientX - r.left) / r.width) * B, py = ((ev.clientY - r.top) / r.width) * B;
+    const i = Math.floor((py - OBEN) / ZEILE), t = tage[i];
+    if (!t) return zurueck();
+    const abstand = (c) => Math.max(0, X(c.von, t) - px, px - X(c.bis, t));
+    const nah = (liste, grenze) => liste.filter((c) => abstand(c) <= grenze).sort((a, b) => abstand(a) - abstand(b))[0];
+    const c = nah(t.stuecke.filter((c) => stoert(c.art)), 9) || nah(t.stuecke, 0);
+    if (!c) return zurueck();
+    const x = X(c.von, t), b = Math.max(3, X(c.bis, t) - x);
+    marke.setAttribute('x', x - 1.5); marke.setAttribute('y', OBEN + i * ZEILE - 1); marke.setAttribute('width', b + 3); marke.setAttribute('visibility', 'visible');
+    wert.textContent = c.text;
+  };
+  svg.addEventListener('pointerdown', zeige);
+  svg.addEventListener('pointermove', zeige);
+  svg.addEventListener('pointerleave', zurueck);
+  const legende = el('div', 'legende');
+  for (const [art, name] of Object.entries(arten)) if (da.has(art)) { const e = el('span', '', name); e.prepend(el('i', art)); legende.append(e); }
+  halter.append(legende);
+  if (zeilen.length) halter.append(tabelle(kopf, zeilen));
+  return halter;
+}
