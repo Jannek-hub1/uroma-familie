@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- Nur eigene Dateien und die GitHub-Schnittstelle – der Schlüssel kann nirgendwo anders hin. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<!-- Nur eigene Dateien, GitHub (Logbuch) und Anthropic (Assistent) – die Schlüssel können nirgendwo anders hin. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com https://api.anthropic.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Uroma-Familie</title>
@@ -22,6 +22,7 @@
 <body>
 <main id="seite" tabindex="-1"></main>
 <nav id="leiste" aria-label="Bereiche" hidden></nav>
+<dialog id="assistent" aria-label="Assistent"></dialog>
 <div id="hinweis" role="status" aria-live="polite"></div>
 <noscript>Bitte JavaScript einschalten.</noscript>
 <script type="module" src="app.js"></script>

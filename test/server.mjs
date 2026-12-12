@@ -14,12 +14,32 @@ const TYP = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'i
 const sha = (t) => createHash('sha1').update(t).digest('hex');
 let befehle = fs.readFileSync(path.join(LOG, 'befehle/handy.txt'), 'utf8');
 
+// Spielt Claude nach: erst ein Werkzeug, dann eine Antwort. Prüft dabei, ob die Anfrage stimmig ist. Kostet nichts.
+function ki(req, p, koerper) {
+  const fehler = (code, type, message) => [code, { type: 'error', error: { type, message } }];
+  if (req.headers['x-api-key'] !== 'sk-ant-test') return fehler(401, 'authentication_error', 'invalid x-api-key');
+  if (p.startsWith('/v1/models/')) return [200, { id: p.slice(11) }];
+  const a = JSON.parse(koerper), letzte = a.messages.at(-1), bloecke = letzte.content;
+  if (req.headers['anthropic-version'] !== '2026-10-21' || letzte.role !== 'user') return fehler(400, 'invalid_request_error', 'Aufbau falsch');
+  const ergebnis = bloecke.find((b) => b.type === 'tool_result');
+  console.log('KI', a.model, 'Nachrichten', a.messages.length, 'System', a.system[0].text.length, ergebnis ? `Ergebnis ${ergebnis.content.length} Zeichen${ergebnis.is_error ? ' FEHLER ' + ergebnis.content : ''}` : bloecke.at(-1).text);
+  if (!ergebnis) {
+    if (bloecke.at(-1).text.includes('Guthaben')) return fehler(400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.');
+    const heute = /Jetzt: \S+, (\S+),/.exec(bloecke[0].text)[1];
+    return [200, { stop_reason: 'tool_use', content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: 'Ich schaue nach.' }, { type: 'tool_use', id: 't1', name: 'logbuch_tag', input: { datum: heute, umfang: 'wichtig' } }] }];
+  }
+  return [200, { stop_reason: 'end_turn', content: [{ type: 'text', text: `**Heute war alles ruhig.** Das ist eine Testantwort, gelesen wurden ${ergebnis.content.split('\n').length - 1} Zeilen.\n\n- Erstens\n- Zweitens <b>kein HTML</b>` },
+    { type: 'text', text: '', citations: [{ type: 'web_search_result_location', url: 'https://example.org/', title: 'Beispielquelle' }] }] }];
+}
+
 function api(req, p, frage, koerper) {
   const m = /^\/repos\/[^/]+\/[^/]+\/(.*)$/.exec(p);
   if (!m) return [404, {}];
   if (m[1] === 'contents/handy') return [200, fs.readdirSync(path.join(LOG, 'handy')).map((name) => ({ name, sha: sha(fs.readFileSync(path.join(LOG, 'handy', name))) }))];
   const tag = /^contents\/handy\/(\d{4}-\d\d-\d\d\.txt)$/.exec(m[1]);
   if (tag) return [200, fs.readFileSync(path.join(LOG, 'handy', tag[1]), 'utf8')];
+  const wissen = /^contents\/wissen\/(\w+\.md)$/.exec(m[1]);
+  if (wissen) return [200, fs.readFileSync(path.join(LOG, 'wissen', wissen[1]), 'utf8')];
   if (m[1] === 'commits') return [200, [{ commit: { committer: { date: execFileSync('git', ['-C', LOG, 'log', '-1', '--format=%cI', '--', 'handy']).toString().trim() } } }]];
   if (m[1] === 'contents/befehle/handy.txt') {
     if (req.method === 'PUT') {
@@ -49,6 +69,11 @@ http.createServer((req, res) => {
       const [code, antwort] = api(req, u.pathname.slice(8), u.searchParams, k);
       res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(typeof antwort === 'string' ? antwort : JSON.stringify(antwort));
+      return;
+    }
+    if (u.pathname.startsWith('/testki/')) {
+      const [code, antwort] = ki(req, u.pathname.slice(7), k);
+      setTimeout(() => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(antwort)); }, 700);
       return;
     }
     const f = path.join(APP, path.normalize(u.pathname === '/' ? '/index.html' : u.pathname));

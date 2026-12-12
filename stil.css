@@ -132,6 +132,32 @@ input { width: 100%; font-size: 17px; padding: 12px 14px; border: 1px solid var(
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 6px 8px 6px 0; border-top: 1px solid var(--linie); font-variant-numeric: tabular-nums; }
 
+.kopf > div { flex: 1; min-width: 0; }
+.kopf { justify-content: flex-start; }
+.fragefeld { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 0 16px; margin-bottom: 14px; border-radius: 25px; background: var(--karte); color: var(--leise); text-align: left; }
+.fragefeld .bild { color: var(--akzent); }
+body.fest { overflow: hidden; }
+dialog { position: fixed; inset: auto 0 auto 0; top: var(--oben, 0); margin: 0 auto; border: 0; padding: env(safe-area-inset-top) 0 0; width: 100%; max-width: 640px; height: var(--hoehe, 100dvh); max-height: none; background: var(--grund); color: var(--text); }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+.fenster-kopf { display: flex; align-items: center; gap: 14px; padding: 10px 16px; }
+.fenster-kopf h2 { flex: 1; margin: 0; font-size: 24px; }
+.fenster-kopf .textknopf { margin: 0; }
+.verlauf-chat { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.vorschlaege { display: grid; gap: 8px; margin-bottom: 6px; }
+.vorschlaege button { background: var(--karte); border-radius: 14px; padding: 13px 16px; text-align: left; }
+.blase { max-width: 88%; padding: 11px 15px; border-radius: 18px; background: var(--karte); align-self: flex-start; }
+.blase.ich { align-self: flex-end; background: var(--akzent); color: var(--auf-akzent); white-space: pre-wrap; }
+.blase.fehler { background: var(--rot-grund); color: var(--rot); }
+.blase .text > :last-child { margin-bottom: 0; }
+.blase .text > :first-child { margin-top: 0; }
+.denkt { color: var(--leise); animation: puls 1.4s ease-in-out infinite; }
+.quellen { margin: 8px 0 0; }
+.quellen a { color: inherit; }
+.frage-zeile { display: flex; align-items: flex-end; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--linie); background: var(--karte); }
+textarea { flex: 1; font: inherit; color: inherit; resize: none; border: 1px solid var(--linie); border-radius: 22px; background: var(--feld); padding: 10px 16px; max-height: 130px; }
+.senden { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--akzent); color: var(--auf-akzent); }
+
 .platzhalter div { height: 96px; border-radius: 16px; background: var(--karte); margin-bottom: 14px; animation: puls 1.4s ease-in-out infinite; }
 @keyframes puls { 50% { opacity: .5; } }
 

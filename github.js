@@ -4,6 +4,8 @@ import { berlin, befehlAnhaengen } from './logik.js';
 const LOKAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 /** Zum Ausprobieren am Mac: http://localhost:8123/?test fragt test/server.mjs statt GitHub. */
 export const TESTBETRIEB = LOKAL && new URLSearchParams(location.search).has('test');
+/** Adresse für den Assistenten, nur im Testbetrieb gesetzt. */
+export const KI_API = TESTBETRIEB ? `${location.origin}/testki` : undefined;
 const API = TESTBETRIEB ? `${location.origin}/testapi` : 'https://api.github.com';
 const VERSIONEN = 'Jannek-hub1/uroma-handy-versionen';
 
@@ -70,6 +72,13 @@ export class GitHub {
     const [offen, berichte] = await Promise.all([hole('logbuch-pruefung', 'open', 20), hole('logbuch-analyse', 'all', 3)]);
     const kurz = (i) => ({ nr: i.number, titel: i.title.replace(/^Uroma-Handy:\s*/, ''), text: i.body || '', zeit: berlin(new Date(i.created_at)) });
     return { offen: offen.map(kurz), berichte: berichte.map(kurz) };
+  }
+
+  /** Anleitungen für den Assistenten (wissen.sh im Logbuch-Repository). Fehlt eine, geht es ohne. */
+  async wissen() {
+    const hole = (name, titel) => this.rufe(`/repos/${this.repo}/contents/wissen/${name}.md`, { roh: true })
+      .then((t) => `<anleitung titel="${titel}">\n${t}\n</anleitung>`).catch(() => '');
+    return (await Promise.all([hole('einrichtung', 'Einrichtung und Bedienung für die Familie'), hole('anleitung', 'Gedrucktes Heft für Uroma')])).filter(Boolean).join('\n\n');
   }
 
   async neuesteVersion() {

@@ -7,6 +7,7 @@ Läuft auf iPhone und Android, wird auf den Home-Bildschirm gelegt. Kein Server,
 - **Logbuch:** Tag wählen, filtern, suchen
 - **Fernwartung:** Weck-SMS, RustDesk, Befehle über Internet (wie `befehl.sh`) oder per SMS
 - **Verlauf:** Akku, Display-Zeit, Anrufe
+- **Assistent:** freie Fragen in eigenen Worten (Claude), Knopf oben rechts auf jeder Seite
 
 ## Wo die Daten herkommen
 
@@ -24,10 +25,24 @@ GitHub → Settings → Developer settings → Personal access tokens → **Fine
 Auf dem iPhone zuerst in Safari „Zum Home-Bildschirm“, dann die App von dort öffnen und erst dort den Schlüssel
 eintragen: Safari und die App auf dem Home-Bildschirm haben getrennte Speicher.
 
+## Assistent
+
+`assistent.js` fragt direkt die Claude-Schnittstelle (Anthropic). Er kann nur lesen: Logbuch, Meldungen, Anleitungen,
+Websuche. Befehle ans Handy kann er nicht schicken. Das Gespräch bleibt im Arbeitsspeicher.
+- Braucht einen eigenen Schlüssel von platform.claude.com mit Guthaben (ein claude.ai-Abo gilt dafür nicht).
+  Dort ein Ausgabenlimit setzen. Eingetragen wird er in der App, nie hier.
+- Bei einer Frage gehen die Frage, der aktuelle Stand, die Anleitungen und die gelesenen Logbuch-Zeilen an Anthropic,
+  auch Namen von Anrufern.
+- Was er über Bedienung und Einrichtung weiß, liegt im Logbuch-Repository unter `wissen/`. Nach Änderungen an
+  `EINRICHTUNG.md` oder dem gedruckten Heft dort `./wissen.sh` ausführen.
+- „Gründlich“ = Claude Opus (lehnt es eine Frage ab, springt automatisch ein anderes Claude-Modell ein),
+  „Günstig“ = Claude Haiku.
+
 ## Testen
 
-    npm test                  # Auswertung des Logbuchs
-    node test/server.mjs      # http://localhost:8123/?test – spielt GitHub nach, mit dem lokalen Logbuch-Klon.
+    npm test                  # Auswertung des Logbuchs und Assistent, ohne Netz
+    node test/server.mjs      # http://localhost:8123/?test – spielt GitHub nach, mit dem lokalen Logbuch-Klon,
+                              # und Claude (Schlüssel dort: sk-ant-test, kostet nichts).
                               # Befehle landen dabei NICHT beim echten Handy.
 
 Ändert sich das Format im Logbuch (App) oder kommt ein Fernbefehl dazu: `logik.js` anpassen

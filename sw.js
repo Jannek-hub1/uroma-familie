@@ -1,7 +1,7 @@
 // Hält die App-Dateien bereit, damit sie auch ohne Netz aufgeht. Daten von GitHub werden NIE gespeichert.
 // Immer zuerst das Netz fragen: So kommen Änderungen sofort an.
 const SPEICHER = 'uroma-familie';
-const DATEIEN = ['./', 'index.html', 'stil.css', 'app.js', 'logik.js', 'github.js', 'diagramm.js', 'beispiel.js',
+const DATEIEN = ['./', 'index.html', 'stil.css', 'app.js', 'logik.js', 'github.js', 'diagramm.js', 'beispiel.js', 'assistent.js',
   'manifest.webmanifest', 'symbol-180.png', 'symbol-192.png', 'symbol-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -10,7 +10,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/testapi/')) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || /\/test(api|ki)\//.test(url.pathname)) return;
   e.respondWith(
     fetch(e.request, { cache: 'no-cache' }).then((r) => {
       if (r.ok) { const kopie = r.clone(); caches.open(SPEICHER).then((c) => c.put(e.request, kopie)); }

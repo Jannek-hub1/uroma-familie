@@ -43,6 +43,7 @@ export class Beispiel {
     return { offen: [], berichte: [{ nr: 1, titel: 'Logbuch-Analyse (Beispiel) 🟢', zeit: j - TAG,
       text: '## Kurz gesagt\nAlles ruhig, das Handy läuft **zuverlässig**.\n\n- Jeden Tag benutzt\n- Akku nie unter 40 %' }] };
   }
+  async wissen() { return ''; }
   async neuesteVersion() { return { nr: '24', zeit: berlin() - 3 * TAG, text: '' }; }
   async befehlsdatei() { return { inhalt: this.befehle }; }
   async befehlSchicken(b) { const n = befehlAnhaengen(this.befehle, b, berlin()); this.befehle = n.inhalt; return n; }

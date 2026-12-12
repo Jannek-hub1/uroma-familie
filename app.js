@@ -1,8 +1,9 @@
 // Familien-App fürs Uroma-Handy: Oberfläche. Auswertung steht in logik.js, GitHub in github.js.
 import * as L from './logik.js';
-import { GitHub, TESTBETRIEB } from './github.js';
+import { GitHub, TESTBETRIEB, KI_API } from './github.js';
 import { Beispiel } from './beispiel.js';
 import { kurve, saeulen } from './diagramm.js';
+import { Gespraech, MODELLE, schluesselPruefen as kiPruefen, standText } from './assistent.js';
 
 const REPO = 'Jannek-hub1/uroma-handy-logbuch';
 const TAGE_VERLAUF = 7;
@@ -12,7 +13,7 @@ const ALS_APP = matchMedia('(display-mode: standalone)').matches || navigator.st
 // --- Einstellungen: bleiben nur auf diesem Gerät ------------------------------
 
 const ORT = 'uroma-familie';
-const einst = { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', beispiel: false };
+const einst = { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', kiSchluessel: '', kiModell: 'gruendlich', beispiel: false };
 try { Object.assign(einst, JSON.parse(localStorage.getItem(ORT) || '{}')); } catch { /* kaputt = leer */ }
 const merken = () => localStorage.setItem(ORT, JSON.stringify(einst));
 
@@ -48,6 +49,8 @@ const PFADE = {
   achtung: 'M12 4 2.500 20h19zM12 10v4.500M12 17.300h.01',
   technik: 'M12 15.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.300l-2.100 2.100M7.400 16.600l-2.100 2.100',
   links: 'M15 5l-7 7 7 7', rechts: 'M9 5l7 7-7 7',
+  frage: 'M4 5h16v11.500H10.500L6 20.500v-4H4zM9.800 9.200a2.200 2.200 0 1 1 3.100 2c-.6.3-.9.7-.9 1.300M12 14.300h.01',
+  hoch: 'M12 20V5M5.500 11.500 12 5l6.500 6.500', zu: 'M6 6l12 12M18 6 6 18',
   neu: 'M20 11a8 8 0 1 0-.8 4.500M20 5v6h-6',
 };
 function bild(name, klasse = 'bild') {
@@ -60,9 +63,11 @@ function bild(name, klasse = 'bild') {
 
 const karte = (titel, ...inhalt) => h('section', { klasse: 'karte' }, titel && h('h2', {}, titel), ...inhalt);
 
+const hinweisFeld = document.getElementById('hinweis');
 let hinweisUhr;
 function hinweis(text) {
-  const e = document.getElementById('hinweis');
+  const e = hinweisFeld, oben = document.getElementById('assistent');
+  (oben.open ? oben : document.body).append(e); // ein offenes Fenster liegt sonst darüber
   e.textContent = text; e.classList.add('da');
   clearTimeout(hinweisUhr); hinweisUhr = setTimeout(() => e.classList.remove('da'), 4500);
 }
@@ -91,9 +96,12 @@ function formatiert(text) {
 let quelle = null;
 const leer = () => ({ tage: [], inhalt: new Map(), kontakt: null, meldungen: null, version: null, befehle: null, fehler: null, geladen: null, laedt: false });
 let daten = leer();
+let gespraech = null;  // Claude-Gespräch, nur im Arbeitsspeicher
+const chat = [];       // was im Fenster steht: {wer: 'ich'|'ki'|'fehler', text, quellen}
 
 function verbinden() {
   daten = leer();
+  gespraech = null; chat.length = 0;
   quelle = einst.beispiel ? new Beispiel() : einst.schluessel || TESTBETRIEB ? new GitHub(einst.schluessel || 'test', REPO) : null;
 }
 
@@ -153,6 +161,7 @@ function gehe(wohin) {
 function kopf(titel, unter) {
   return h('header', { klasse: 'kopf' },
     h('div', {}, h('h1', {}, titel), unter && h('p', { klasse: 'leise' }, unter)),
+    h('button', { klasse: 'rund', 'aria-label': 'Assistent fragen', klick: () => assistentOeffnen() }, bild('frage')),
     h('button', { klasse: 'rund neu-laden' + (daten.laedt ? ' dreht' : ''), 'aria-label': 'Neu laden', klick: laden }, bild('neu')));
 }
 
@@ -204,7 +213,8 @@ function uebersicht() {
     feld('fern', 'RustDesk', !z.rustdesk ? '–' : z.rustdesk.ausnahme && z.rustdesk.dienst ? 'bereit' : 'Problem', z.rustdesk ? `Stand ${L.uhr(z.rustdesk.zeit)} Uhr` : null));
 
   const letzte = alleEintraege().filter((e) => e.zeit > jetzt - L.TAG && L.istWichtig(e)).slice(-5).reverse();
-  return [titel, fehlerKarte(), ampel, felder,
+  return [titel, fehlerKarte(), ampel,
+    h('button', { klasse: 'fragefeld', klick: () => assistentOeffnen() }, bild('frage'), 'Frag etwas zum Handy …'), felder,
     letzte.length ? karte('Zuletzt passiert', h('ul', { klasse: 'zeilen' }, letzte.map(zeile)), h('button', { klasse: 'textknopf', klick: () => gehe('logbuch') }, 'Zum Logbuch')) : null,
     offen.length ? karte('Offene Meldungen', offen.map(aufklapp)) : null,
     daten.meldungen?.berichte.length ? karte('Berichte', daten.meldungen.berichte.map(aufklapp)) : null,
@@ -396,14 +406,109 @@ function einstellungen() {
   return h('div', { klasse: 'einstellungen' }, kopf('Einstellungen'),
     karte('Zugang zum Logbuch', schluesselFormular()),
     karte('Fernwartung', form),
-    karte('Dieses Gerät', h('p', { klasse: 'leise' }, 'Schlüssel, Nummer und Codes liegen nur hier und gehen nur an GitHub und deine SMS-App. Das Logbuch wird nicht gespeichert, nur angezeigt.'),
+    karte('Assistent', kiFormular(),
+      h('div', { klasse: 'wahl', role: 'group', 'aria-label': 'Modell' }, Object.entries(MODELLE).map(([id, m]) => h('button', { 'aria-pressed': String(einst.kiModell === id), klick: (ev) => {
+        einst.kiModell = id; merken(); gespraech = null; chat.length = 0;
+        ev.currentTarget.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget)));
+      } }, m.name))),
+      h('p', { klasse: 'leise' }, '„Gründlich“ (Claude Opus) denkt besser mit, „Günstig“ (Claude Haiku) kostet nur einen Bruchteil.')),
+    karte('Dieses Gerät', h('p', { klasse: 'leise' }, 'Schlüssel, Nummer und Codes liegen nur hier. Der GitHub-Schlüssel geht nur an GitHub, der Anthropic-Schlüssel nur an Anthropic, Nummer und Codes nur an deine SMS-App. Das Logbuch wird nicht gespeichert, nur angezeigt.'),
       h('button', { klasse: 'knopf gefahr', klick: () => {
         if (!confirm('Schlüssel, Nummer und Codes von diesem Gerät löschen?')) return;
         localStorage.removeItem(ORT);
-        Object.assign(einst, { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', beispiel: false });
+        Object.assign(einst, { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', kiSchluessel: '', kiModell: 'gruendlich', beispiel: false });
         verbinden(); seite = 'uebersicht'; zeichnen();
       } }, 'Alles von diesem Gerät löschen')));
 }
+
+// --- Assistent ---
+
+const DATENSCHUTZ = 'Für die Antwort gehen deine Frage und die passenden Logbuch-Zeilen an Anthropic in den USA, auch Namen von Anrufern. Nachrichtentexte stehen nicht im Logbuch. Das Gespräch wird hier nicht gespeichert.';
+
+function kiFormular(danach) {
+  const feld = eingabe('Anthropic-Schlüssel', '', { type: 'password', placeholder: einst.kiSchluessel ? 'Gespeichert – neuen hier einfügen' : 'sk-ant-…' }, 'Von platform.claude.com. Jede Frage kostet ein paar Cent vom Guthaben dort.');
+  const knopf = h('button', { klasse: 'knopf', type: 'submit' }, 'Prüfen und speichern');
+  return h('form', { beiSubmit: async (ev) => {
+    ev.preventDefault();
+    const wert = feld.querySelector('input').value.trim();
+    if (!wert) { hinweis('Bitte zuerst den Schlüssel einfügen.'); return; }
+    knopf.disabled = true; knopf.textContent = 'Prüfe …';
+    try {
+      await kiPruefen(wert, KI_API);
+      einst.kiSchluessel = wert; merken(); gespraech = null;
+      document.activeElement?.blur();
+      feld.querySelector('input').value = ''; feld.querySelector('input').placeholder = 'Gespeichert – neuen hier einfügen';
+      hinweis('Schlüssel passt.');
+      danach?.();
+    } catch (e) { hinweis(e.message); }
+    knopf.disabled = false; knopf.textContent = 'Prüfen und speichern';
+  } }, feld, knopf);
+}
+
+const VORSCHLAEGE = ['Wie lief der Tag heute?', 'Wer hat zuletzt angerufen?', 'Hat sie das Handy diese Woche weniger benutzt?', 'RustDesk ist offline, was nun?'];
+const fenster = document.getElementById('assistent');
+let laeuft = null; // AbortController der laufenden Frage
+
+function assistentOeffnen() {
+  if (!fenster.open) { fenster.showModal(); document.body.classList.add('fest'); }
+  assistentZeichnen();
+}
+fenster.addEventListener('close', () => { laeuft?.abort(); document.body.classList.remove('fest'); });
+
+function assistentZeichnen() {
+  const kopfzeile = h('header', { klasse: 'fenster-kopf' }, h('h2', {}, 'Assistent'),
+    chat.length ? h('button', { klasse: 'textknopf', klick: () => { laeuft?.abort(); gespraech = null; chat.length = 0; assistentZeichnen(); } }, 'Neu') : null,
+    h('button', { klasse: 'rund', 'aria-label': 'Schließen', klick: () => fenster.close() }, bild('zu')));
+  if (!einst.kiSchluessel) {
+    fenster.replaceChildren(kopfzeile, h('div', { klasse: 'verlauf-chat' },
+      h('p', {}, 'Stell Fragen in deinen Worten, zum Beispiel „Wann hat sie heute telefoniert?“. Dahinter steckt die KI Claude. Dafür braucht die App einmal einen eigenen Schlüssel von Anthropic.'),
+      kiFormular(assistentZeichnen), h('p', { klasse: 'leise' }, DATENSCHUTZ)));
+    return;
+  }
+  const liste = h('div', { klasse: 'verlauf-chat', 'aria-live': 'polite' });
+  const feld = h('textarea', { rows: '1', placeholder: 'Deine Frage', 'aria-label': 'Deine Frage', enterkeyhint: 'send',
+    beiInput: () => { feld.style.height = 'auto'; feld.style.height = `${Math.min(feld.scrollHeight, 130)}px`; },
+    beiKeydown: (ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); ev.target.form.requestSubmit(); } } });
+  const form = h('form', { klasse: 'frage-zeile', beiSubmit: (ev) => { ev.preventDefault(); if (laeuft) laeuft.abort(); else fragen(feld.value); } }, feld,
+    h('button', { type: 'submit', klasse: 'senden', 'aria-label': laeuft ? 'Abbrechen' : 'Senden' }, bild(laeuft ? 'zu' : 'hoch')));
+  fenster.replaceChildren(kopfzeile, liste, form);
+  if (!chat.length) liste.append(h('div', { klasse: 'vorschlaege' }, VORSCHLAEGE.map((v) => h('button', { klick: () => fragen(v) }, v))), h('p', { klasse: 'leise' }, DATENSCHUTZ));
+  for (const c of chat) {
+    liste.append(h('div', { klasse: `blase ${c.wer}` }, c.wer === 'ki' ? formatiert(c.text) : c.text,
+      c.quellen?.length ? h('p', { klasse: 'leise quellen' }, 'Quellen: ', c.quellen.slice(0, 5).map((q, i) => [i ? ', ' : '', h('a', { href: q.url, target: '_blank', rel: 'noopener noreferrer' }, q.titel)])) : null));
+  }
+  if (laeuft) liste.append(h('div', { klasse: 'blase ki denkt', role: 'status' }, 'Denkt nach …'));
+  liste.scrollTop = liste.scrollHeight;
+}
+
+async function fragen(text) {
+  text = text.trim();
+  if (!text || laeuft) return;
+  document.activeElement?.blur();
+  const abbruch = laeuft = new AbortController(), q = quelle;
+  const eintrag = { wer: 'ich', text };
+  chat.push(eintrag);
+  assistentZeichnen();
+  const melde = (t) => { const e = fenster.querySelector('.denkt'); if (e && laeuft === abbruch) e.textContent = `${t} …`; };
+  let antwort;
+  try {
+    gespraech ??= new Gespraech({ schluessel: einst.kiSchluessel, modell: einst.kiModell, quelle: q, wissen: await q.wissen(), api: KI_API });
+    const jetzt = L.berlin(), z = L.zustand(alleEintraege()), meldungen = daten.meldungen?.offen || [];
+    const heute = L.tagesWerte(daten.inhalt.get(L.datumText(jetzt)) || []);
+    const stand = standText({ z, jetzt, kontakt: daten.kontakt, heute, tage: daten.tage, meldungen, version: daten.version,
+      probleme: L.auffaelligkeiten({ z, kontakt: daten.kontakt, jetzt, heute, meldungen }) });
+    antwort = { wer: 'ki', ...await gespraech.frage(text, stand, { melde, abbruch: abbruch.signal }) };
+  } catch (e) { antwort = { wer: 'fehler', text: e.message }; }
+  if (laeuft === abbruch) laeuft = null;
+  // Zwischendurch „Neu“ getippt oder Schlüssel gewechselt? Dann gehört die Antwort nirgends mehr hin.
+  if (chat.includes(eintrag)) chat.push(antwort);
+  if (fenster.open) assistentZeichnen();
+}
+
+// iPhone: Das Fenster soll über der Tastatur enden, nicht dahinter.
+const sicht = window.visualViewport;
+const anpassen = () => { fenster.style.setProperty('--hoehe', `${sicht.height}px`); fenster.style.setProperty('--oben', `${sicht.offsetTop}px`); };
+if (sicht) { sicht.addEventListener('resize', anpassen); sicht.addEventListener('scroll', anpassen); anpassen(); }
 
 // --- Start ----------------------------------------------------------------------
 
