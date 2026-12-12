@@ -1,0 +1,424 @@
+// Familien-App fürs Uroma-Handy: Oberfläche. Auswertung steht in logik.js, GitHub in github.js.
+import * as L from './logik.js';
+import { GitHub, TESTBETRIEB } from './github.js';
+import { Beispiel } from './beispiel.js';
+import { kurve, saeulen } from './diagramm.js';
+
+const REPO = 'Jannek-hub1/uroma-handy-logbuch';
+const TAGE_VERLAUF = 7;
+const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const ALS_APP = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+// --- Einstellungen: bleiben nur auf diesem Gerät ------------------------------
+
+const ORT = 'uroma-familie';
+const einst = { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', beispiel: false };
+try { Object.assign(einst, JSON.parse(localStorage.getItem(ORT) || '{}')); } catch { /* kaputt = leer */ }
+const merken = () => localStorage.setItem(ORT, JSON.stringify(einst));
+
+// --- Bausteine (Text immer als Text, nie als HTML) ------------------------------
+
+function h(name, attr, ...kinder) {
+  const e = document.createElement(name);
+  for (const [k, v] of Object.entries(attr || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'klick') e.addEventListener('click', v);
+    else if (k.startsWith('bei')) e.addEventListener(k.slice(3).toLowerCase(), v);
+    else if (k in e && k !== 'list' && typeof v !== 'string') e[k] = v;
+    else e.setAttribute(k === 'klasse' ? 'class' : k, v === true ? '' : v);
+  }
+  e.append(...kinder.flat(3).filter((x) => x != null && x !== false));
+  return e;
+}
+
+const PFADE = {
+  haus: 'M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-5h4v5',
+  liste: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+  funk: 'M5 12.5a10 10 0 0 1 14 0M8 15.8a5.6 5.6 0 0 1 8 0M2 9a14.5 14.5 0 0 1 20 0M12 19h.01',
+  kurve: 'M4 4v16h16M7.5 14.5l3.5-4 3 2.5 5-6',
+  regler: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4M8 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4',
+  akku: 'M3 8h15v8H3zM21 11v2M6 11v2',
+  ton: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4',
+  netz: 'M5 20v-4M10 20v-8M15 20V8M20 20V4',
+  hand: 'M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3M11 18h2',
+  telefon: 'M6 3.5h3l1.5 4.5-2 1.5a12 12 0 0 0 6 6l1.5-2 4.5 1.5v3A2 2 0 0 1 18.500 20C10.500 20 4 13.500 4 5.500A2 2 0 0 1 6 3.500',
+  nachricht: 'M4 5h16v11H10l-4.500 4v-4H4z',
+  fern: 'M3 5h18v11H3zM9 20h6M12 16v4',
+  haken: 'M5 12.500 10 17.500 19.500 7',
+  achtung: 'M12 4 2.500 20h19zM12 10v4.500M12 17.300h.01',
+  technik: 'M12 15.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.300l-2.100 2.100M7.400 16.600l-2.100 2.100',
+  links: 'M15 5l-7 7 7 7', rechts: 'M9 5l7 7-7 7',
+  neu: 'M20 11a8 8 0 1 0-.8 4.500M20 5v6h-6',
+};
+function bild(name, klasse = 'bild') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', klasse); svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', PFADE[name]); svg.append(p);
+  return svg;
+}
+
+const karte = (titel, ...inhalt) => h('section', { klasse: 'karte' }, titel && h('h2', {}, titel), ...inhalt);
+
+let hinweisUhr;
+function hinweis(text) {
+  const e = document.getElementById('hinweis');
+  e.textContent = text; e.classList.add('da');
+  clearTimeout(hinweisUhr); hinweisUhr = setTimeout(() => e.classList.remove('da'), 4500);
+}
+
+/** Sehr kleines Markdown für Meldungen und Berichte: Überschriften, Listen, fett, `Code`. */
+function formatiert(text) {
+  const inline = (t) => t.split(/(\*\*[^*]+\*\*|`[^`]+`)/).filter(Boolean).map((x) =>
+    x.startsWith('**') ? h('strong', {}, x.slice(2, -2)) : x.startsWith('`') ? h('code', {}, x.slice(1, -1)) : x.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1'));
+  const raus = h('div', { klasse: 'text' });
+  let liste = null;
+  for (const roh of text.replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*@[\w-]+\s*$/gm, '').split('\n')) {
+    const z = roh.trim();
+    const punkt = /^(?:[-*]|\d+\.)\s+(.*)/.exec(z);
+    if (punkt) { if (!liste) raus.append(liste = h('ul')); liste.append(h('li', {}, inline(punkt[1]))); continue; }
+    liste = null;
+    if (!z || /^[-|: ]+$/.test(z)) continue;
+    const kopf = /^#+\s+(.*)/.exec(z);
+    if (kopf) raus.append(h('h3', {}, inline(kopf[1])));
+    else raus.append(h('p', {}, inline(z.replace(/^\||\|$/g, '').replace(/\s*\|\s*/g, ' · '))));
+  }
+  return raus;
+}
+
+// --- Daten --------------------------------------------------------------------
+
+let quelle = null;
+const leer = () => ({ tage: [], inhalt: new Map(), kontakt: null, meldungen: null, version: null, befehle: null, fehler: null, geladen: null, laedt: false });
+let daten = leer();
+
+function verbinden() {
+  daten = leer();
+  quelle = einst.beispiel ? new Beispiel() : einst.schluessel || TESTBETRIEB ? new GitHub(einst.schluessel || 'test', REPO) : null;
+}
+
+const alleEintraege = () => daten.tage.slice(0, TAGE_VERLAUF).reverse().flatMap((t) => daten.inhalt.get(t.datum) || []);
+const tagHolen = async (q, t) => L.zeilenLesen(t.datum, await q.tag(t));
+
+async function laden() {
+  if (!quelle || daten.laedt) return;
+  const q = quelle, d = daten;
+  d.laedt = true; d.fehler = null;
+  ladeAnzeige();
+  // Nebensachen dürfen fehlschlagen (z. B. Schlüssel ohne Recht auf Issues) – dann fehlt nur diese Karte.
+  const still = (p, setze) => p.then(setze).catch(() => {});
+  try {
+    const [tage, kontakt] = await Promise.all([q.tage(), q.letzterKontakt()]);
+    d.kontakt = kontakt;
+    const jetzige = async (t) => { d.inhalt.set(t.datum, await tagHolen(q, t)); };
+    await Promise.all(tage.slice(0, 2).map(jetzige));
+    d.tage = tage;
+    d.geladen = Date.now();
+    if (d === daten) zeichnen();
+    await Promise.all([
+      ...tage.slice(2, TAGE_VERLAUF).map(jetzige),
+      still(q.meldungen(), (m) => { d.meldungen = m; }),
+      still(q.neuesteVersion(), (v) => { d.version = v; }),
+      still(q.befehlsdatei(), (b) => { d.befehle = L.befehleLesen(b.inhalt); }),
+    ]);
+  } catch (e) {
+    d.fehler = e;
+  }
+  d.laedt = false;
+  if (d === daten) { ladeAnzeige(); zeichnen(); }
+}
+
+function ladeAnzeige() {
+  document.querySelector('.neu-laden')?.classList.toggle('dreht', daten.laedt);
+}
+
+// --- Seiten -------------------------------------------------------------------
+
+const SEITEN = {
+  uebersicht: { name: 'Übersicht', bild: 'haus', bau: uebersicht },
+  logbuch: { name: 'Logbuch', bild: 'liste', bau: logbuch },
+  fern: { name: 'Fernwartung', bild: 'funk', bau: fernwartung },
+  verlauf: { name: 'Verlauf', bild: 'kurve', bau: verlauf },
+  einstellungen: { name: 'Einstellungen', bild: 'regler', bau: einstellungen },
+};
+let seite = 'uebersicht';
+
+function gehe(wohin) {
+  seite = wohin;
+  zeichnen();
+  scrollTo(0, 0);
+  document.getElementById('seite').focus({ preventScroll: true });
+}
+
+function kopf(titel, unter) {
+  return h('header', { klasse: 'kopf' },
+    h('div', {}, h('h1', {}, titel), unter && h('p', { klasse: 'leise' }, unter)),
+    h('button', { klasse: 'rund neu-laden' + (daten.laedt ? ' dreht' : ''), 'aria-label': 'Neu laden', klick: laden }, bild('neu')));
+}
+
+function zeichnen() {
+  const halter = document.getElementById('seite'), leiste = document.getElementById('leiste');
+  if (!quelle) { leiste.hidden = true; halter.replaceChildren(willkommen()); return; }
+  leiste.hidden = false;
+  leiste.replaceChildren(...Object.entries(SEITEN).map(([id, s]) =>
+    h('button', { 'aria-current': id === seite ? 'page' : null, klick: () => gehe(id) }, bild(s.bild), h('span', {}, s.name))));
+  // Wer gerade etwas eintippt, soll nicht durch neue Daten gestört werden.
+  if (seite === 'einstellungen' && halter.querySelector('.einstellungen') && halter.contains(document.activeElement) && document.activeElement.matches('input')) return;
+  halter.replaceChildren(
+    einst.beispiel ? h('div', { klasse: 'band' }, 'Beispieldaten – alles erfunden. ', h('button', { klasse: 'textknopf', klick: () => { einst.beispiel = false; merken(); verbinden(); seite = 'uebersicht'; zeichnen(); laden(); } }, 'Beenden')) : '',
+    ...[].concat(SEITEN[seite].bau()).filter(Boolean));
+}
+
+function fehlerKarte() {
+  const f = daten.fehler;
+  if (!f) return null;
+  return h('section', { klasse: 'karte meldung rot' }, bild('achtung'), h('div', {}, h('strong', {}, f.code ? 'Das hat nicht geklappt' : 'Offline'), h('p', {}, f.message),
+    (f.code === 401 || f.code === 404) && h('button', { klasse: 'textknopf', klick: () => gehe('einstellungen') }, 'Schlüssel prüfen')));
+}
+
+// --- Übersicht ---
+
+function uebersicht() {
+  const titel = kopf('Uroma-Handy', daten.kontakt ? `Zuletzt gemeldet ${L.vor(L.berlin() - daten.kontakt)}` : daten.laedt ? 'Wird geladen …' : null);
+  if (!daten.tage.length) return [titel, fehlerKarte() || platzhalter()];
+  const jetzt = L.berlin(), z = L.zustand(alleEintraege());
+  const heutigeEintraege = daten.inhalt.get(L.datumText(jetzt)) || [];
+  const heute = L.tagesWerte(heutigeEintraege);
+  const offen = daten.meldungen?.offen || [];
+  const probleme = L.auffaelligkeiten({ z, kontakt: daten.kontakt, jetzt, heute, meldungen: offen });
+  const rot = probleme.some((p) => p.stufe === 'rot');
+  const ampel = h('section', { klasse: `karte ampel ${rot ? 'rot' : probleme.length ? 'gelb' : 'gruen'}` },
+    h('div', { klasse: 'ampel-kopf' }, bild(probleme.length ? 'achtung' : 'haken'),
+      h('strong', {}, rot ? 'Bitte kümmern' : probleme.length ? 'Kleinigkeiten' : 'Alles in Ordnung')),
+    probleme.length ? h('ul', {}, probleme.map((p) => h('li', { klasse: p.stufe }, h('strong', {}, p.titel), h('span', {}, p.text)))) : null);
+
+  const feld = (symbol, name, wert, unter) => h('div', { klasse: 'feld' }, h('div', { klasse: 'feld-name' }, bild(symbol), name), h('div', { klasse: 'feld-wert' }, wert), unter && h('div', { klasse: 'leise' }, unter));
+  const anrufe = heute.eingehend + heute.ausgehend;
+  const version = z.version?.nr, neu = daten.version;
+  const felder = h('div', { klasse: 'felder' },
+    feld('akku', 'Akku', z.akku ? `${z.akku.prozent} %` : '–', z.akku ? (z.akku.laedt ? 'lädt' : `Stand ${L.uhr(z.akku.zeit)} Uhr`) : null),
+    feld('ton', 'Klingelton', !z.klingelton ? '–' : z.klingelton.stumm ? 'stumm' : z.klingelton.stufe == null ? 'an' : `${z.klingelton.stufe} von 7`, z.klingelton && !z.klingelton.stumm && z.klingelton.stufe > L.KLINGELTON_LEISE ? 'gut hörbar' : null),
+    feld('hand', 'Benutzt', z.benutzt ? (jetzt - z.benutzt < 12 * L.STUNDE ? L.vor(jetzt - z.benutzt) : L.wann(z.benutzt, jetzt)) : '–', heute.anzeige != null ? `heute ${Math.round(heute.anzeige)} Min. Display an` : null),
+    feld('telefon', 'Anrufe heute', String(anrufe), heute.verpasst ? `${heute.verpasst} verpasst` : anrufe ? `${Math.round(heute.telefonSekunden / 60)} Min. telefoniert` : null),
+    feld('netz', 'Internet', z.internet ? z.internet.text.replace(/ \(.*/, '') : '–', z.internet ? `Stand ${L.uhr(z.internet.zeit)} Uhr` : null),
+    feld('fern', 'RustDesk', !z.rustdesk ? '–' : z.rustdesk.ausnahme && z.rustdesk.dienst ? 'bereit' : 'Problem', z.rustdesk ? `Stand ${L.uhr(z.rustdesk.zeit)} Uhr` : null));
+
+  const letzte = alleEintraege().filter((e) => e.zeit > jetzt - L.TAG && L.istWichtig(e)).slice(-5).reverse();
+  return [titel, fehlerKarte(), ampel, felder,
+    letzte.length ? karte('Zuletzt passiert', h('ul', { klasse: 'zeilen' }, letzte.map(zeile)), h('button', { klasse: 'textknopf', klick: () => gehe('logbuch') }, 'Zum Logbuch')) : null,
+    offen.length ? karte('Offene Meldungen', offen.map(aufklapp)) : null,
+    daten.meldungen?.berichte.length ? karte('Berichte', daten.meldungen.berichte.map(aufklapp)) : null,
+    karte('App-Version', h('p', {}, version ? `Auf dem Handy läuft Version ${version}.` : 'Version auf dem Handy: seit einer Woche kein Neustart, daher unbekannt.'),
+      neu && h('p', { klasse: 'leise' }, neu.nr === version ? 'Das ist die neueste.' : `Neueste: Version ${neu.nr}, veröffentlicht ${L.wann(neu.zeit, jetzt)} Uhr.`)),
+  ];
+}
+
+const aufklapp = (m) => h('details', { klasse: 'aufklapp' }, h('summary', {}, h('span', {}, m.titel), h('span', { klasse: 'leise' }, L.kurzDatum(L.datumText(m.zeit)))), formatiert(m.text));
+const platzhalter = () => h('div', { klasse: 'platzhalter', 'aria-hidden': 'true' }, h('div'), h('div'), h('div'));
+
+const KAT = {
+  anrufe: 'telefon', nachrichten: 'nachricht', akku: 'akku', ton: 'ton', nutzung: 'hand', fern: 'fern', technik: 'technik', fehler: 'achtung', hilfe: 'achtung',
+};
+const zeile = (e) => h('li', { klasse: `zeile ${e.kat}` }, h('time', {}, L.uhr(e.zeit)), bild(KAT[e.kat]), h('span', {}, e.text));
+
+// --- Logbuch ---
+
+const FILTER = [['wichtig', 'Wichtiges'], ['alle', 'Alles'], ['anrufe', 'Anrufe'], ['nachrichten', 'Nachrichten'], ['nutzung', 'Benutzung'], ['akku', 'Akku'], ['fern', 'Fernwartung'], ['fehler', 'Fehler']];
+const log = { datum: null, filter: 'wichtig', suche: '' };
+
+function logbuch() {
+  if (!daten.tage.length) return [kopf('Logbuch'), fehlerKarte() || platzhalter()];
+  const jetzt = L.berlin();
+  let i = daten.tage.findIndex((t) => t.datum === log.datum);
+  if (i < 0) { i = 0; log.datum = null; } // null = immer der neueste Tag
+  const tag = daten.tage[i];
+  const blaettern = (n) => { const j = i + n; log.datum = j === 0 ? null : daten.tage[j].datum; zeichnen(); };
+  const ziel = h('div');
+  const eintraege = daten.inhalt.get(tag.datum);
+  if (!eintraege) {
+    const q = quelle, d = daten;
+    ziel.append(platzhalter());
+    tagHolen(q, tag).then((e) => { d.inhalt.set(tag.datum, e); if (seite === 'logbuch' && d === daten) zeichnen(); })
+      .catch((e) => ziel.replaceChildren(h('p', { klasse: 'leer' }, e.message)));
+  }
+  const liste = () => {
+    if (!eintraege) return;
+    const s = log.suche.trim().toLowerCase();
+    const f = eintraege.filter((e) => (log.filter === 'alle' || (log.filter === 'wichtig' ? (s ? true : L.istWichtig(e)) : log.filter === 'nutzung' ? e.kat === 'nutzung' : e.kat === log.filter || (log.filter === 'akku' && e.kat === 'ton')))
+      && (!s || e.text.toLowerCase().includes(s))).reverse();
+    ziel.replaceChildren(f.length ? h('section', { klasse: 'karte' }, h('ul', { klasse: 'zeilen' }, f.map(zeile)))
+      : h('p', { klasse: 'leer' }, s ? 'Nichts gefunden.' : 'An diesem Tag gibt es dazu keine Einträge.'));
+  };
+  liste();
+  return [kopf('Logbuch'), fehlerKarte(),
+    h('div', { klasse: 'tagwahl' },
+      h('button', { klasse: 'rund', 'aria-label': 'Tag davor', disabled: i >= daten.tage.length - 1, klick: () => blaettern(1) }, bild('links')),
+      h('label', { klasse: 'tagname' }, h('strong', {}, L.tagName(tag.datum, jetzt)), h('span', { klasse: 'leise' }, L.kurzDatum(tag.datum) + tag.datum.slice(0, 4)),
+        h('select', { 'aria-label': 'Tag auswählen', beiChange: (ev) => { log.datum = ev.target.value === daten.tage[0].datum ? null : ev.target.value; zeichnen(); } },
+          daten.tage.map((t) => h('option', { value: t.datum, selected: t === tag }, `${L.tagName(t.datum, jetzt)}, ${L.kurzDatum(t.datum)}`)))),
+      h('button', { klasse: 'rund', 'aria-label': 'Tag danach', disabled: i === 0, klick: () => blaettern(-1) }, bild('rechts'))),
+    h('input', { type: 'search', klasse: 'suche', placeholder: 'In diesem Tag suchen', 'aria-label': 'In diesem Tag suchen', value: log.suche, autocomplete: 'off', beiInput: (ev) => { log.suche = ev.target.value; liste(); } }),
+    h('div', { klasse: 'chips', role: 'group', 'aria-label': 'Filter' }, FILTER.map(([id, name]) =>
+      h('button', { 'aria-pressed': String(log.filter === id), klick: (ev) => {
+        log.filter = id;
+        ev.currentTarget.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget)));
+        liste();
+      } }, name))),
+    ziel];
+}
+
+// --- Fernwartung ---
+
+let weg = 'netz', schicktGerade = null;
+
+async function schicken(b) {
+  if (schicktGerade) return;
+  if (b.fragen && !confirm(b.fragen)) return;
+  schicktGerade = b.name; zeichnen();
+  const d = daten;
+  try {
+    const neu = await quelle.befehlSchicken(b.name);
+    d.befehle = L.befehleLesen(neu.inhalt);
+    hinweis(`Befehl Nr. ${neu.nr} liegt bereit.`);
+  } catch (e) { hinweis(e.message); }
+  schicktGerade = null; zeichnen();
+}
+
+function fernwartung() {
+  const sms = (code, rest = '') => L.smsLink(einst.nummer, `Fernwartung ${code}${rest}`, IPHONE);
+  const fehlt = (text) => h('p', { klasse: 'leise' }, text + ' ', h('button', { klasse: 'textknopf', klick: () => gehe('einstellungen') }, 'Eintragen'));
+  const perSms = weg === 'sms', smsGeht = einst.nummer && einst.befehlCode;
+  const befehle = L.BEFEHLE.map((b) => {
+    const inhalt = [h('span', {}, h('strong', {}, b.titel), h('span', { klasse: 'leise' }, b.text)), schicktGerade === b.name ? h('span', { klasse: 'leise' }, 'Schickt …') : bild('rechts')];
+    return h('li', {}, perSms ? h('a', { klasse: 'befehl', href: sms(einst.befehlCode, ' ' + b.name) }, inhalt)
+      : h('button', { klasse: 'befehl', disabled: !!schicktGerade, klick: () => schicken(b) }, inhalt));
+  });
+  const eintraege = alleEintraege();
+  const letzte = (daten.befehle || []).slice(-5).reverse().map((b) => {
+    const r = L.befehlErgebnis(eintraege, b.nr, b.befehl);
+    const datum = /^(\d\d)\.(\d\d)\.(\d{4}) (\d\d:\d\d)/.exec(b.notiz);
+    const alt = datum && L.berlin() - Date.parse(`${datum[3]}-${datum[2]}-${datum[1]}T${datum[4]}:00Z`) > TAGE_VERLAUF * L.TAG / 2;
+    return h('li', { klasse: 'auftrag' }, h('div', {}, h('strong', {}, `Nr. ${b.nr}: ${L.BEFEHLE.find((x) => x.name === b.befehl)?.titel ?? b.befehl}`), h('span', { klasse: 'leise' }, b.notiz)),
+      h('p', {}, r ? `Erledigt ${L.wann(r.zeit, L.berlin())} Uhr${r.text ? ': ' + r.text : '.'}` : alt ? 'Älter als die geladenen Tage, siehe Logbuch.' : 'Wartet, bis das Handy ihn abholt …'));
+  });
+  return [kopf('Fernwartung'), fehlerKarte(),
+    karte('Schnell aufs Handy',
+      einst.nummer && einst.weckCode ? h('a', { klasse: 'knopf', href: sms(einst.weckCode) }, bild('nachricht'), 'Weck-SMS schreiben')
+        : fehlt('Für die Weck-SMS fehlen Uromas Nummer und der Weck-Code.'),
+      einst.rustdeskId ? h('a', { klasse: 'knopf zweit', href: `rustdesk://${einst.rustdeskId.replace(/\D/g, '')}` }, bild('fern'), 'RustDesk öffnen') : fehlt('Für den RustDesk-Knopf fehlt die RustDesk-ID.'),
+      h('p', { klasse: 'leise' }, 'Ist RustDesk „offline“, schläft das Handy. Die Weck-SMS schaltet den Bildschirm ein, nach etwa 20 Sekunden ist es erreichbar.')),
+    karte('Befehle',
+      h('div', { klasse: 'wahl', role: 'group', 'aria-label': 'Weg' }, [['netz', 'Über Internet'], ['sms', 'Per SMS']].map(([id, n]) => h('button', { 'aria-pressed': String(weg === id), klick: () => { weg = id; zeichnen(); } }, n))),
+      h('p', { klasse: 'leise' }, perSms ? 'Wirkt sofort. Es öffnet sich eine fertige SMS, du tippst nur noch auf Senden. Die Antwort kommt als SMS.'
+        : 'Das Handy schaut alle 15 Minuten nach, im Tiefschlaf kann es eine Stunde dauern.'),
+      perSms && !smsGeht ? fehlt('Dafür fehlen Uromas Nummer und der Befehls-Code.') : h('ul', { klasse: 'befehle' }, befehle)),
+    letzte.length ? karte('Zuletzt über Internet geschickt', h('ul', { klasse: 'auftraege' }, letzte)) : null];
+}
+
+// --- Verlauf ---
+
+function verlauf() {
+  if (!daten.tage.length) return [kopf('Verlauf'), fehlerKarte() || platzhalter()];
+  const jetzt = L.berlin(), heute = L.datumText(jetzt);
+  const tage = [...Array(TAGE_VERLAUF).keys()].reverse().map((n) => L.datumText(jetzt - n * L.TAG));
+  const werte = tage.map((d) => ({ d, e: daten.inhalt.get(d) })).map(({ d, e }) => ({ d, w: e ? L.tagesWerte(e) : null }));
+  const name = (d) => (d === heute ? 'heute' : L.wochentag(d).slice(0, 2));
+  const lang = (d) => `${L.tagName(d, jetzt)}, ${L.kurzDatum(d)}`;
+  const std = (min) => (min >= 60 ? `${Math.floor(min / 60)} Std. ${Math.round(min % 60)} Min.` : `${Math.round(min)} Min.`);
+  const von = Date.parse(L.datumText(jetzt - 2 * L.TAG) + 'T00:00:00Z');
+  const punkte = L.akkuPunkte(alleEintraege()).filter((p) => p.x >= von).map((p) => ({ ...p, text: `${L.tagName(L.datumText(p.x), jetzt)}, ${L.uhr(p.x)} Uhr: ${p.y} %${p.laedt ? ', lädt' : ''}` }));
+  const mittel = (f) => { const v = werte.slice(0, -1).filter((x) => x.w && f(x.w) != null).map((x) => f(x.w)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
+  const anrufe = (w) => w.eingehend + w.ausgehend;
+  const anrufText = (w) => `${anrufe(w)}${anrufe(w) === 1 ? ' Anruf' : ' Anrufe'}${w.verpasst ? `, ${w.verpasst} verpasst` : ''}, ${Math.round(w.telefonSekunden / 60)} Min. telefoniert`;
+  const tmAnz = mittel((w) => w.anzeige), tmAnr = mittel(anrufe);
+  return [kopf('Verlauf', 'Antippen zeigt den genauen Wert'), fehlerKarte(),
+    karte('Akku, letzte 3 Tage', punkte.length > 1 ? kurve({
+      punkte, von, bis: jetzt, max: 100, einheit: ' %', luecke: 6 * L.STUNDE,
+      marken: tage.slice(-3).map((d) => ({ x: Date.parse(d + 'T00:00:00Z'), text: L.tagName(d, jetzt) })),
+      beschreibung: 'Akkustand der letzten 3 Tage in Prozent', kopf: ['Zeit', 'Akku'], zeile: (p) => { const [a, b] = p.text.split(/: (?=\d+ %)/); return [a, b]; },
+      ruhe: `Jetzt ${punkte.at(-1).y} %, niedrigster Wert ${Math.min(...punkte.map((p) => p.y))} %`,
+    }) : h('p', { klasse: 'leer' }, 'Noch zu wenige Werte.')),
+    karte('Display an in Minuten, letzte 7 Tage', saeulen({
+      werte: werte.map(({ d, w }) => ({ name: name(d), lang: lang(d), wert: w?.anzeige ?? null, text: `${lang(d)}: ${w?.anzeige != null ? std(w.anzeige) : 'keine Angabe'}` })),
+      einheit: '', kurz: (v) => String(Math.round(v)), beschreibung: 'Minuten mit eingeschaltetem Display pro Tag', kopf: ['Tag', 'Display an'], ruhe: `Im Schnitt ${std(tmAnz)} am Tag (ohne heute)`,
+    })),
+    karte('Anrufe, letzte 7 Tage', saeulen({
+      werte: werte.map(({ d, w }) => ({ name: name(d), lang: lang(d), wert: w ? anrufe(w) : null, text: `${lang(d)}: ${w ? anrufText(w) : 'keine Angabe'}` })),
+      einheit: '', kurz: String, beschreibung: 'Eingehende und ausgehende Anrufe pro Tag', kopf: ['Tag', 'Anrufe'], ruhe: `Im Schnitt ${tmAnr.toFixed(1).replace('.', ',')} am Tag (ohne heute), ein- und ausgehend`,
+    })),
+  ];
+}
+
+// --- Einstellungen und erster Start ---
+
+const eingabe = (name, wert, attr, hilfe) => h('label', { klasse: 'eingabe' }, h('span', {}, name), h('input', { value: wert, autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', ...attr }), hilfe && h('span', { klasse: 'leise' }, hilfe));
+
+async function schluesselPruefen(feld, knopf) {
+  const wert = feld.value.trim();
+  if (!wert) { hinweis('Bitte zuerst den Schlüssel einfügen.'); return; }
+  knopf.disabled = true; knopf.textContent = 'Prüfe …';
+  try {
+    await new GitHub(wert, REPO).tage();
+    einst.schluessel = wert; einst.beispiel = false; merken(); verbinden();
+    document.activeElement?.blur();
+    hinweis('Schlüssel passt.');
+    gehe('uebersicht'); laden();
+  } catch (e) { hinweis(e.message); knopf.disabled = false; knopf.textContent = 'Prüfen und speichern'; }
+}
+
+function schluesselFormular() {
+  const feld = eingabe('GitHub-Schlüssel', '', { type: 'password', placeholder: einst.schluessel ? 'Gespeichert – neuen hier einfügen' : 'github_pat_…' }, 'Bekommst du von Jannek. Er bleibt nur auf diesem Gerät.');
+  const knopf = h('button', { klasse: 'knopf', type: 'submit' }, 'Prüfen und speichern');
+  return h('form', { beiSubmit: (ev) => { ev.preventDefault(); schluesselPruefen(feld.querySelector('input'), knopf); } }, feld, knopf);
+}
+
+function willkommen() {
+  return h('div', { klasse: 'willkommen' },
+    h('img', { src: 'symbol-192.png', alt: '', width: '88', height: '88' }),
+    h('h1', {}, 'Uroma-Familie'),
+    h('p', {}, 'Sehen, ob es dem Uroma-Handy gut geht, und aus der Ferne helfen.'),
+    IPHONE && !ALS_APP ? karte('Zuerst auf den Home-Bildschirm', h('p', {}, 'Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Öffne die App danach von dort und trag den Schlüssel erst dann ein. Safari und die App merken sich Dinge getrennt.')) : null,
+    karte(null, schluesselFormular()),
+    h('button', { klasse: 'textknopf', klick: () => { einst.beispiel = true; merken(); verbinden(); seite = 'uebersicht'; zeichnen(); laden(); } }, 'Erst mit Beispieldaten ansehen'));
+}
+
+function einstellungen() {
+  const form = h('form', { beiSubmit: (ev) => {
+    ev.preventDefault();
+    for (const i of ev.target.querySelectorAll('input[name]')) einst[i.name] = i.value.trim();
+    merken(); document.activeElement?.blur(); hinweis('Gespeichert.');
+  } },
+    eingabe('Uromas Handynummer', einst.nummer, { name: 'nummer', type: 'tel', placeholder: '+49 …' }),
+    eingabe('Weck-Code', einst.weckCode, { name: 'weckCode', type: 'password', inputmode: 'numeric' }),
+    eingabe('Befehls-Code', einst.befehlCode, { name: 'befehlCode', type: 'password', inputmode: 'numeric' }, 'Die Codes aus dem Familien-Menü, Sicherheit, „Fernwartung per SMS“.'),
+    eingabe('RustDesk-ID', einst.rustdeskId, { name: 'rustdeskId', type: 'text', inputmode: 'numeric' }),
+    h('button', { klasse: 'knopf', type: 'submit' }, 'Speichern'));
+  return h('div', { klasse: 'einstellungen' }, kopf('Einstellungen'),
+    karte('Zugang zum Logbuch', schluesselFormular()),
+    karte('Fernwartung', form),
+    karte('Dieses Gerät', h('p', { klasse: 'leise' }, 'Schlüssel, Nummer und Codes liegen nur hier und gehen nur an GitHub und deine SMS-App. Das Logbuch wird nicht gespeichert, nur angezeigt.'),
+      h('button', { klasse: 'knopf gefahr', klick: () => {
+        if (!confirm('Schlüssel, Nummer und Codes von diesem Gerät löschen?')) return;
+        localStorage.removeItem(ORT);
+        Object.assign(einst, { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', beispiel: false });
+        verbinden(); seite = 'uebersicht'; zeichnen();
+      } }, 'Alles von diesem Gerät löschen')));
+}
+
+// --- Start ----------------------------------------------------------------------
+
+verbinden();
+zeichnen();
+laden();
+
+// Beim Zurückkommen auffrischen. Solange ein Befehl wartet, jede Minute nachsehen.
+const alt = () => Date.now() - (daten.geladen || 0);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && alt() > 60e3) laden(); });
+setInterval(() => {
+  if (document.hidden || !quelle) return;
+  const letzter = daten.befehle?.at(-1);
+  const wartet = seite === 'fern' && letzter && !L.befehlErgebnis(alleEintraege(), letzter.nr, letzter.befehl);
+  if (alt() > (wartet ? 55e3 : 5 * 60e3)) laden();
+}, 20e3);
+
+if ('serviceWorker' in navigator && !TESTBETRIEB) navigator.serviceWorker.register('sw.js').catch(() => {});

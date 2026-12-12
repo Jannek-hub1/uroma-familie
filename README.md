@@ -1,0 +1,34 @@
+# Uroma-Familie
+
+Web-App für die Familie: Sehen, ob es dem Uroma-Handy gut geht, Logbuch lesen, aus der Ferne helfen.
+Läuft auf iPhone und Android, wird auf den Home-Bildschirm gelegt. Kein Server, keine fremden Bibliotheken.
+
+- **Übersicht:** Ampel, Akku, Klingelton, letzte Benutzung, Anrufe, RustDesk, offene Meldungen, Berichte, Version
+- **Logbuch:** Tag wählen, filtern, suchen
+- **Fernwartung:** Weck-SMS, RustDesk, Befehle über Internet (wie `befehl.sh`) oder per SMS
+- **Verlauf:** Akku, Display-Zeit, Anrufe
+
+## Wo die Daten herkommen
+
+Die App fragt direkt die GitHub-Schnittstelle nach dem privaten Repository `uroma-handy-logbuch`.
+In diesem Ordner stehen keine Daten, Schlüssel, Nummern oder Codes. Beides trägt jede Person selbst auf ihrem
+Gerät ein, dort bleibt es auch (localStorage). Das Logbuch wird nie gespeichert, nur angezeigt.
+
+## Schlüssel je Person (legt Jannek an)
+
+GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate:
+- Repository access: **Only select repositories** → nur `uroma-handy-logbuch`
+- Permissions: **Contents** = Read and write (nur lesen: Read-only, dann gehen keine Befehle), **Issues** = Read-only
+- Ein Schlüssel je Person, mit dem Namen der Person. Handy verloren → genau diesen Schlüssel löschen.
+
+Auf dem iPhone zuerst in Safari „Zum Home-Bildschirm“, dann die App von dort öffnen und erst dort den Schlüssel
+eintragen: Safari und die App auf dem Home-Bildschirm haben getrennte Speicher.
+
+## Testen
+
+    npm test                  # Auswertung des Logbuchs
+    node test/server.mjs      # http://localhost:8123/?test – spielt GitHub nach, mit dem lokalen Logbuch-Klon.
+                              # Befehle landen dabei NICHT beim echten Handy.
+
+Ändert sich das Format im Logbuch (App) oder kommt ein Fernbefehl dazu: `logik.js` anpassen
+(`zustand`, `kategorie`, `BEFEHLE`) und `test/logik.test.mjs` ergänzen.

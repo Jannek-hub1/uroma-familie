@@ -1,0 +1,1 @@
+{"name":"uroma-familie","private":true,"type":"module","scripts":{"test":"node --test test/logik.test.mjs"}}

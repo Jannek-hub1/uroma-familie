@@ -1,0 +1,247 @@
+// Auswertung des Logbuchs – ohne Bildschirm und ohne Netz, damit es sich einzeln testen lässt (test/logik.test.mjs).
+//
+// Zeiten: Das Handy schreibt deutsche Ortszeit. Alle Zeiten hier sind „Wanduhr Berlin“ als Millisekunden
+// (so, als wäre es UTC). Dann stimmt alles auch dann, wenn jemand die App im Urlaub in einer anderen Zeitzone öffnet.
+
+export const STUNDE = 3600e3;
+export const TAG = 24 * STUNDE;
+
+// Gleiche Schwellen wie pruefung/pruefen.py im Logbuch-Repository
+export const FUNKSTILLE = 3 * STUNDE;
+export const AKKU_LEER = 15;
+export const AKKU_NIEDRIG = 30;
+export const KLINGELTON_LEISE = 2;
+
+const BERLIN = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'medium' });
+export const berlin = (d = new Date()) => Date.parse(BERLIN.format(d).replace(' ', 'T') + 'Z');
+
+export const datumText = (ms) => new Date(ms).toISOString().slice(0, 10);
+export const uhr = (ms) => new Date(ms).toISOString().slice(11, 16);
+const WOCHENTAGE = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+export const wochentag = (datum) => WOCHENTAGE[new Date(datum + 'T00:00:00Z').getUTCDay()];
+export const kurzDatum = (datum) => `${datum.slice(8, 10)}.${datum.slice(5, 7)}.`;
+
+export function tagName(datum, jetzt) {
+  if (datum === datumText(jetzt)) return 'Heute';
+  if (datum === datumText(jetzt - TAG)) return 'Gestern';
+  return wochentag(datum);
+}
+
+/** „um 14:05“, „gestern um 14:05“, „am 07.12. um 14:05“ */
+export function wann(ms, jetzt) {
+  const d = datumText(ms);
+  if (d === datumText(jetzt)) return `um ${uhr(ms)}`;
+  if (d === datumText(jetzt - TAG)) return `gestern um ${uhr(ms)}`;
+  return `am ${kurzDatum(d)} um ${uhr(ms)}`;
+}
+
+export function dauer(ms) {
+  const min = Math.max(0, Math.floor(ms / 60e3));
+  if (min < 1) return 'gerade eben';
+  if (min < 90) return `${min} Min.`;
+  if (min < 48 * 60) return `${(min / 60).toFixed(1).replace('.', ',').replace(',0', '')} Std.`;
+  return `${Math.floor(min / 1440)} Tagen`;
+}
+export const vor = (ms) => (ms < 60e3 ? 'gerade eben' : `vor ${dauer(ms)}`);
+
+// --- Zeilen lesen -----------------------------------------------------------
+
+const ZEILE = /^(\d\d:\d\d:\d\d)\|([iF])\|(.*)$/;
+
+export function zeilenLesen(datum, inhalt) {
+  const liste = [];
+  for (const z of inhalt.split(/\r?\n/)) {
+    const m = ZEILE.exec(z);
+    if (!m) continue;
+    const text = m[3].trim();
+    liste.push({ zeit: Date.parse(`${datum}T${m[1]}Z`), fehler: m[2] === 'F', text, kat: kategorie(text, m[2] === 'F') });
+  }
+  return liste;
+}
+
+const beginnt = (t, ...a) => a.some((x) => t.startsWith(x));
+
+export function kategorie(t, fehler) {
+  if (fehler) return 'fehler';
+  if (beginnt(t, 'Hilfe')) return 'hilfe';
+  if (beginnt(t, 'Fernwartung', 'RustDesk')) return 'fern';
+  if (beginnt(t, 'Anruf', 'Verpasst', '„Annehmen“', '„Ablehnen“', '„Anruf beenden“')) return 'anrufe';
+  if (beginnt(t, 'SMS', 'MMS', 'Signal', 'WhatsApp', 'RCS', 'Foto-Nachricht')) return 'nachrichten';
+  if (beginnt(t, 'Akku', 'Ladekabel')) return 'akku';
+  if (beginnt(t, 'Klingelton', 'Geändert: Klingelton')) return 'ton';
+  if (beginnt(t, 'Display', 'Seite:', 'Sperrbildschirm', 'Tasten', 'Lautstärketasten', 'Kamera', 'Foto gemacht',
+    'Familien-Menü') || t.includes('getippt')) return 'nutzung';
+  return 'technik';
+}
+
+/** Was unter „Wichtiges“ steht – das Rauschen (Töne, Seiten, Android-Benachrichtigungen) bleibt weg. */
+export function istWichtig(e) {
+  const t = e.text;
+  if (e.fehler || e.kat === 'hilfe' || e.kat === 'fern') return true;
+  if (e.kat === 'anrufe') return !beginnt(t, 'Anruf-Bildschirm', '„', 'Anruf verbunden');
+  if (e.kat === 'nachrichten') return /^(SMS|MMS|Signal|WhatsApp|RCS)(-Foto|-Gruppe)? (von|an) /.test(t) && !t.includes('kein Bild');
+  if (e.kat === 'akku') return beginnt(t, 'Ladekabel', 'Akku fast');
+  return beginnt(t, 'App gestartet', 'Update ', 'Handy wird ausgeschaltet', 'Internet: keins', 'Kein Empfang', 'Empfang',
+    'Klingelton stumm', 'Klingelton wieder', 'Geändert: Klingelton aus', 'Familien-Menü: falsche', 'Familien-Menü: 5',
+    'Speicher', 'Foto gemacht', 'Geräteverwaltung', 'Android-Update');
+}
+
+/** Hat jemand das Handy in der Hand gehabt? (wie ist_benutzung in pruefen.py) */
+export function istBenutzung(e) {
+  const t = e.text;
+  if (t.startsWith('Display an')) return !t.includes('(Anruf');
+  return beginnt(t, 'Seite:', 'Tasten gedrückt', 'Anruf an ', 'Anruf verbunden', 'Lautstärketasten') || t.includes('getippt');
+}
+
+// --- Zustand ----------------------------------------------------------------
+
+/** Aus allen Einträgen (älteste zuerst) den letzten bekannten Stand. */
+export function zustand(eintraege) {
+  const z = { akku: null, klingelton: null, internet: null, version: null, rustdesk: null, benutzt: null, letzter: null,
+    anzeige: null, smsApp: null };
+  let stufe = null;
+  for (const e of eintraege) {
+    const t = e.text;
+    let m;
+    z.letzter = e.zeit;
+    if ((m = /^(?:Akku|Fernwartung \S+: .*?Akku) (\d+) %( \((?:am Ladekabel|laedt|lädt)\))?/.exec(t))) {
+      z.akku = { prozent: +m[1], laedt: !!m[2], zeit: e.zeit };
+    } else if ((m = /^Ladekabel (angesteckt|abgezogen) \((\d+) %\)/.exec(t))) {
+      z.akku = { prozent: +m[2], laedt: m[1] === 'angesteckt', zeit: e.zeit };
+    }
+    if (beginnt(t, 'Klingelton stumm gestellt', 'Geändert: Klingelton stumm', 'Geändert: Klingelton aus')) {
+      z.klingelton = { stumm: true, stufe, zeit: e.zeit };
+    } else if (t.startsWith('Klingelton wieder laut')) {
+      z.klingelton = { stumm: false, stufe, zeit: e.zeit };
+    } else if (beginnt(t, 'Akku', 'Geändert: Klingelton', 'App gestartet') && (m = /Klingelton (stumm|aus|\d+)(?: von 7)?/.exec(t))) {
+      const stumm = m[1] === 'stumm' || m[1] === 'aus';
+      if (!stumm) stufe = +m[1];
+      z.klingelton = { stumm, stufe, zeit: e.zeit };
+    }
+    if (beginnt(t, 'Akku', 'App gestartet', 'Fernwartung ') && (m = /Internet: ([^·,]+)/.exec(t))) z.internet = { text: m[1].trim(), zeit: e.zeit };
+    else if ((m = /^Internet: (.+)$/.exec(t))) z.internet = { text: m[1], zeit: e.zeit };
+    if ((m = /^App gestartet \(Version ([\d.]+)\)/.exec(t)) || (m = /^Fernwartung \S+: .*Version ([\d.]+),/.exec(t))) z.version = { nr: m[1], zeit: e.zeit };
+    if ((m = /RustDesk: Akku-Ausnahme (\S+?)(?:, Dienst (läuft|AUS))?(?:[.\s]|$)/.exec(t))) {
+      z.rustdesk = { ausnahme: m[1].replace(/,$/, '') !== 'NEIN', dienst: m[2] !== 'AUS', zeit: e.zeit };
+    }
+    if ((m = /Display heute (.+?) an, (\d+)× eingeschaltet/.exec(t))) z.anzeige = { minuten: anzeigeMinuten(m[1]), mal: +m[2], zeit: e.zeit };
+    if ((m = /SMS-App: ([^,·]+), RCS (an|aus)/.exec(t))) z.smsApp = { name: m[1].trim(), rcs: m[2] === 'an' };
+    if (istBenutzung(e)) z.benutzt = e.zeit;
+  }
+  return z;
+}
+
+/** „0 s“, „5:57 Min.“, „1:32 Std.“ → Minuten */
+export function anzeigeMinuten(t) {
+  let m;
+  if ((m = /^(\d+):(\d\d) Std/.exec(t))) return +m[1] * 60 + +m[2];
+  if ((m = /^(\d+):(\d\d) Min/.exec(t))) return +m[1] + +m[2] / 60;
+  if ((m = /^(\d+) s/.exec(t))) return +m[1] / 60;
+  return null;
+}
+
+/** „1:28“ (Min:Sek) oder „1:03:56“ (Std:Min:Sek) → Sekunden */
+export const gespraechSekunden = (t) => t.split(':').reduce((s, x) => s * 60 + +x, 0);
+
+/** Zusammenfassung eines Tages für Übersicht und Verlauf. */
+export function tagesWerte(eintraege) {
+  const w = { eingehend: 0, ausgehend: 0, verpasst: 0, telefonSekunden: 0, verpasstOffen: 0, letzteVerpasste: null, anzeige: null, hilfe: null };
+  for (const e of eintraege) {
+    const t = e.text;
+    let m;
+    if (/^Anruf von .* klingelt/.test(t)) w.eingehend++;
+    else if (t.startsWith('Anruf an ')) w.ausgehend++;
+    else if (t.startsWith('Verpasster Anruf')) { w.verpasst++; w.verpasstOffen++; w.letzteVerpasste = e; }
+    else if (t.startsWith('Verpasste Anrufe angesehen')) w.verpasstOffen = 0;
+    else if ((m = /^Anruf mit .* beendet, Dauer ([\d:]+)/.exec(t))) w.telefonSekunden += gespraechSekunden(m[1]);
+    else if (t.startsWith('Hilfe-Knopf geschoben')) w.hilfe = e.zeit;
+    if ((m = /Display heute (.+?) an, /.exec(t))) w.anzeige = anzeigeMinuten(m[1]);
+  }
+  return w;
+}
+
+/**
+ * Was ist gerade nicht in Ordnung? Liste aus {stufe: 'rot'|'gelb', titel, text}.
+ * kontakt = letzter Upload des Handys (Berlin-Wanduhr), heute = tagesWerte von heute.
+ */
+export function auffaelligkeiten({ z, kontakt, jetzt, heute, meldungen }) {
+  const a = [];
+  if (heute?.hilfe) a.push({ stufe: 'rot', titel: 'Hilfe-Knopf benutzt', text: `Heute um ${uhr(heute.hilfe)} Uhr.` });
+  if (kontakt && jetzt - kontakt > FUNKSTILLE) {
+    a.push({ stufe: 'rot', titel: 'Handy meldet sich nicht',
+      text: `Letztes Lebenszeichen ${vor(jetzt - kontakt)}. Normal sind höchstens 2 Stunden. Akku leer, Handy aus oder kein Internet?` });
+  }
+  if (z.akku && !z.akku.laedt && z.akku.prozent <= AKKU_NIEDRIG) {
+    a.push({ stufe: z.akku.prozent <= AKKU_LEER ? 'rot' : 'gelb', titel: `Akku nur noch ${z.akku.prozent} %`, text: 'Das Ladekabel steckt nicht.' });
+  }
+  if (z.klingelton && (z.klingelton.stumm || (z.klingelton.stufe ?? 7) <= KLINGELTON_LEISE)) {
+    a.push({ stufe: 'gelb', titel: z.klingelton.stumm ? 'Klingelton ist stumm' : `Klingelton ist leise (${z.klingelton.stufe} von 7)`,
+      text: 'Anrufe überhört sie dann vielleicht.' });
+  }
+  if (heute?.verpasstOffen) {
+    a.push({ stufe: 'gelb', titel: heute.verpasstOffen === 1 ? '1 verpasster Anruf' : `${heute.verpasstOffen} verpasste Anrufe`,
+      text: `Zuletzt um ${uhr(heute.letzteVerpasste.zeit)} Uhr, noch nicht angesehen.` });
+  }
+  if (z.internet && /keins|ohne Verbindung/.test(z.internet.text)) a.push({ stufe: 'gelb', titel: 'Kein Internet', text: `Stand ${uhr(z.internet.zeit)} Uhr.` });
+  if (z.rustdesk && (!z.rustdesk.ausnahme || !z.rustdesk.dienst)) {
+    a.push({ stufe: 'gelb', titel: 'RustDesk wahrscheinlich nicht erreichbar',
+      text: z.rustdesk.dienst ? 'Die Akku-Ausnahme fehlt.' : 'Der Dienst läuft nicht. Ein Neustart hilft meistens.' });
+  }
+  if (meldungen?.length) {
+    a.push({ stufe: 'gelb', titel: meldungen.length === 1 ? '1 offene Meldung' : `${meldungen.length} offene Meldungen`,
+      text: 'Von der stündlichen Prüfung, siehe unten.' });
+  }
+  return a;
+}
+
+/** Akku-Punkte für die Kurve. */
+export function akkuPunkte(eintraege) {
+  const p = [];
+  for (const e of eintraege) {
+    const m = /^Akku (\d+) %( \(am Ladekabel\))?/.exec(e.text) || /^Ladekabel (?:angesteckt|abgezogen) \((\d+) %\)/.exec(e.text);
+    if (m) p.push({ x: e.zeit, y: +m[1], laedt: !!m[2] || e.text.startsWith('Ladekabel angesteckt') });
+  }
+  return p;
+}
+
+// --- Fernbefehle (befehle/handy.txt, wie befehl.sh) ---------------------------
+
+export const BEFEHLE = [
+  { name: 'status', titel: 'Status abfragen', text: 'Akku, Internet und RustDesk' },
+  { name: 'wach', titel: 'Bildschirm einschalten', text: 'Danach ist RustDesk wieder erreichbar' },
+  { name: 'logbuch', titel: 'Logbuch hochladen', text: 'Den neuesten Stand sofort holen' },
+  { name: 'update', titel: 'Nach Update suchen', text: 'Installiert eine neue Version sofort' },
+  { name: 'neustart', titel: 'Handy neu starten', text: 'Nie während eines Anrufs', fragen: 'Das Handy wirklich neu starten? Es ist dann etwa 1 Minute nicht erreichbar.' },
+];
+
+export function befehleLesen(inhalt) {
+  const liste = [];
+  for (const z of inhalt.split(/\r?\n/)) {
+    const m = /^\s*(\d+)\s+(\S+)\s*(?:#\s*(.*))?$/.exec(z);
+    if (m) liste.push({ nr: +m[1], befehl: m[2], notiz: (m[3] || '').trim() });
+  }
+  return liste;
+}
+
+/** Hängt einen Befehl an und gibt {nr, inhalt} zurück. */
+export function befehlAnhaengen(inhalt, befehl, jetzt) {
+  if (!BEFEHLE.some((b) => b.name === befehl)) throw new Error('Unbekannter Befehl ' + befehl);
+  const nr = Math.max(0, ...befehleLesen(inhalt).map((b) => b.nr)) + 1;
+  const d = datumText(jetzt);
+  const stempel = `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)} ${uhr(jetzt)}`;
+  const vorher = inhalt === '' || inhalt.endsWith('\n') ? inhalt : inhalt + '\n';
+  return { nr, inhalt: `${vorher}${nr} ${befehl}   # ${stempel}\n` };
+}
+
+/** Was hat das Handy zu Befehl Nr. nr geschrieben? null = noch nicht abgeholt. */
+export function befehlErgebnis(eintraege, nr, befehl) {
+  const i = eintraege.findIndex((e) => e.text.startsWith(`Fernwartung (Logbuch-Repository Nr. ${nr}):`));
+  if (i < 0) return null;
+  const antwort = eintraege.slice(i + 1).find((e) => e.text.startsWith(`Fernwartung ${befehl}:`) && e.zeit - eintraege[i].zeit < 10 * 60e3);
+  return { zeit: eintraege[i].zeit, text: antwort ? antwort.text.replace(/^Fernwartung \S+:\s*/, '') : null };
+}
+
+export function smsLink(nummer, text, iphone) {
+  const nr = nummer.replace(/[^\d+]/g, '');
+  return `sms:${nr}${iphone ? '&' : '?'}body=${encodeURIComponent(text)}`;
+}
