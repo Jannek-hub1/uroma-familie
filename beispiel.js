@@ -1,5 +1,5 @@
 // Erfundene Daten zum Anschauen ohne Schlüssel. Keine echten Namen, keine echten Ereignisse.
-import { berlin, datumText, uhr, befehlAnhaengen, TAG } from './logik.js';
+import { berlin, datumText, uhr, befehlAnhaengen, wunschLesen, wunschName, wunschStatus, wunschText, TAG } from './logik.js';
 
 const PERSONEN = ['Erika', 'Max', 'Sabine', 'Thomas'];
 
@@ -37,6 +37,11 @@ export class Beispiel {
   constructor() {
     this.befehle = '1 status   # gestern 19:55\n';
     this.repo = 'Beispieldaten';
+    const j = berlin();
+    this.zettel = new Map([
+      [wunschName(j - TAG, 'a'), wunschText({ art: 'Wunsch', von: 'Sabine', text: 'Kann man sehen, wann sie das letzte Mal Radio gehört hat?', zeit: j - TAG })],
+      [wunschName(j - 4 * TAG, 'b'), wunschStatus(wunschText({ art: 'Problem', von: 'Thomas', text: 'Die Weck-SMS wurde nicht beantwortet.', zeit: j - 4 * TAG }), false) + '\n## Antwort\nDer Code war vertippt, jetzt geht es.\n'],
+    ]);
   }
   async tage() { const j = berlin(); return [...Array(9).keys()].map((n) => ({ datum: datumText(j - n * TAG), nr: n, sha: 'b' + n })); }
   async tag({ datum, nr }) { const j = berlin(); return tagText(datum, nr, nr === 0 ? uhr(j) : '23:59'); }
@@ -46,6 +51,9 @@ export class Beispiel {
     return { offen: [], berichte: [{ nr: 1, titel: 'Logbuch-Analyse (Beispiel) 🟢', zeit: j - TAG,
       text: '## Kurz gesagt\nAlles ruhig, das Handy läuft **zuverlässig**.\n\n- Jeden Tag benutzt\n- Akku nie unter 40 %' }] };
   }
+  async wuensche() { return [...this.zettel].map(([n, t]) => wunschLesen(n, t)).sort((a, b) => b.zeit - a.zeit); }
+  async wunschSchicken(w) { const zeit = berlin(); this.zettel.set(wunschName(zeit, 'n' + this.zettel.size), wunschText({ ...w, zeit })); }
+  async wunschErledigt(name, erledigt) { this.zettel.set(name, wunschStatus(this.zettel.get(name), !erledigt)); }
   async wissen() { return ''; }
   async neuesteVersion() { return { nr: '24', zeit: berlin() - 3 * TAG, text: '' }; }
   async befehlsdatei() { return { inhalt: this.befehle }; }

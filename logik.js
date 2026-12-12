@@ -169,23 +169,23 @@ export function auffaelligkeiten({ z, kontakt, jetzt, heute, meldungen }) {
   const a = [];
   if (heute?.hilfe) a.push({ stufe: 'rot', titel: 'Hilfe-Knopf benutzt', text: `Heute um ${uhr(heute.hilfe)} Uhr.` });
   if (kontakt && jetzt - kontakt > FUNKSTILLE) {
-    a.push({ stufe: 'rot', titel: 'Handy meldet sich nicht',
+    a.push({ stufe: 'rot', hilfe: 'meldet-nicht', titel: 'Handy meldet sich nicht',
       text: `Letztes Lebenszeichen ${vor(jetzt - kontakt)}. Normal sind höchstens 2 Stunden. Akku leer, Handy aus oder kein Internet?` });
   }
   if (z.akku && !z.akku.laedt && z.akku.prozent <= AKKU_NIEDRIG) {
-    a.push({ stufe: z.akku.prozent <= AKKU_LEER ? 'rot' : 'gelb', titel: `Akku nur noch ${z.akku.prozent} %`, text: 'Das Ladekabel steckt nicht.' });
+    a.push({ stufe: z.akku.prozent <= AKKU_LEER ? 'rot' : 'gelb', hilfe: 'akku', titel: `Akku nur noch ${z.akku.prozent} %`, text: 'Das Ladekabel steckt nicht.' });
   }
   if (z.klingelton && (z.klingelton.stumm || (z.klingelton.stufe ?? 7) <= KLINGELTON_LEISE)) {
-    a.push({ stufe: 'gelb', titel: z.klingelton.stumm ? 'Klingelton ist stumm' : `Klingelton ist leise (${z.klingelton.stufe} von 7)`,
+    a.push({ stufe: 'gelb', hilfe: 'klingelt-nicht', titel: z.klingelton.stumm ? 'Klingelton ist stumm' : `Klingelton ist leise (${z.klingelton.stufe} von 7)`,
       text: 'Anrufe überhört sie dann vielleicht.' });
   }
   if (heute?.verpasstOffen) {
     a.push({ stufe: 'gelb', titel: heute.verpasstOffen === 1 ? '1 verpasster Anruf' : `${heute.verpasstOffen} verpasste Anrufe`,
       text: `Zuletzt um ${uhr(heute.letzteVerpasste.zeit)} Uhr, noch nicht angesehen.` });
   }
-  if (z.internet && /keins|ohne Verbindung/.test(z.internet.text)) a.push({ stufe: 'gelb', titel: 'Kein Internet', text: `Stand ${uhr(z.internet.zeit)} Uhr.` });
+  if (z.internet && /keins|ohne Verbindung/.test(z.internet.text)) a.push({ stufe: 'gelb', hilfe: 'internet', titel: 'Kein Internet', text: `Stand ${uhr(z.internet.zeit)} Uhr.` });
   if (z.rustdesk && (!z.rustdesk.ausnahme || !z.rustdesk.dienst)) {
-    a.push({ stufe: 'gelb', titel: 'RustDesk wahrscheinlich nicht erreichbar',
+    a.push({ stufe: 'gelb', hilfe: 'rustdesk', titel: 'RustDesk wahrscheinlich nicht erreichbar',
       text: z.rustdesk.dienst ? 'Die Akku-Ausnahme fehlt.' : 'Der Dienst läuft nicht. Ein Neustart hilft meistens.' });
   }
   if (meldungen?.length) {
@@ -306,3 +306,27 @@ export function smsLink(nummer, text, iphone) {
   const nr = nummer.replace(/[^\d+]/g, '');
   return `sms:${nr}${iphone ? '&' : '?'}body=${encodeURIComponent(text)}`;
 }
+
+// --- Wünsche und Probleme: eine Datei je Eintrag in wuensche/ ----------------------
+
+/** Dateiinhalt für einen neuen Eintrag. Der Kopf ist einzeilig, der Text kann keine Antwort vortäuschen. */
+export function wunschText({ art, von, text, zeit }) {
+  const name = von.replace(/\s+/g, ' ').trim() || 'ohne Namen';
+  const rumpf = text.replace(/\r/g, '').trim().replace(/^#+\s*(?=Antwort)/gm, '');
+  return `Art: ${art === 'Wunsch' ? 'Wunsch' : 'Problem'}\nVon: ${name}\nZeit: ${datumText(zeit)} ${uhr(zeit)}\nStatus: offen\n\n${rumpf}\n`;
+}
+
+export const WUNSCH_DATEI = /^\d{4}-\d\d-\d\d_\d{6}_[a-z0-9]+\.md$/;
+export const wunschName = (zeit, zufall) => `${datumText(zeit)}_${new Date(zeit).toISOString().slice(11, 19).replace(/:/g, '')}_${zufall}.md`;
+
+export function wunschLesen(name, inhalt) {
+  const t = inhalt.replace(/\r/g, ''), trenn = t.indexOf('\n\n');
+  const oben = trenn < 0 ? t : t.slice(0, trenn), rest = trenn < 0 ? '' : t.slice(trenn + 2);
+  const feld = (f) => new RegExp(`^${f}: (.*)$`, 'm').exec(oben)?.[1].trim() || '';
+  const [text, ...antwort] = rest.split(/^## Antwort\s*$/m);
+  const zeit = Date.parse(feld('Zeit').replace(' ', 'T') + ':00Z') || Date.parse(name.slice(0, 10) + 'T00:00:00Z');
+  return { name, art: feld('Art') || 'Wunsch', von: feld('Von'), zeit, offen: feld('Status') !== 'erledigt', text: text.trim(), antwort: antwort.join('').trim() };
+}
+
+/** Setzt nur die Statuszeile im Kopf, alles andere bleibt, wie es ist. */
+export const wunschStatus = (inhalt, offen) => inhalt.replace(/^Status: .*$/m, `Status: ${offen ? 'offen' : 'erledigt'}`);

@@ -1,7 +1,7 @@
 // Hält die App-Dateien bereit, damit sie auch ohne Netz aufgeht. Daten von GitHub werden NIE gespeichert.
 // Immer zuerst das Netz fragen: So kommen Änderungen sofort an.
 const SPEICHER = 'uroma-familie';
-const DATEIEN = ['./', 'index.html', 'stil.css', 'app.js', 'logik.js', 'github.js', 'diagramm.js', 'beispiel.js', 'assistent.js',
+const DATEIEN = ['./', 'index.html', 'stil.css', 'app.js', 'logik.js', 'github.js', 'diagramm.js', 'beispiel.js', 'assistent.js', 'hilfe.js',
   'manifest.webmanifest', 'symbol-180.png', 'symbol-192.png', 'symbol-512.png'];
 
 self.addEventListener('install', (e) => {

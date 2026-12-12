@@ -7,6 +7,10 @@ Läuft auf iPhone und Android, wird auf den Home-Bildschirm gelegt. Kein Server,
 - **Logbuch:** Tag wählen, filtern, suchen
 - **Fernwartung:** Weck-SMS, RustDesk, Befehle über Internet (wie `befehl.sh`) oder per SMS
 - **Verlauf:** Akku, Empfangsstärke, Ausfälle von Telefonnetz und mobilen Daten, Display-Zeit, Anrufe
+- **Was tun, wenn …?:** kurze Anleitungen mit passenden Knöpfen (`hilfe.js`). Muss zur gedruckten Anleitung und zu
+  `EINRICHTUNG.md` passen
+- **Wünsche, Probleme:** Jeder schreibt auf, was fehlt oder nicht klappt. Liegt als Datei je Eintrag im
+  Logbuch-Repository unter `wuensche/` (Format in `LIESMICH.md` dort)
 - **Assistent:** freie Fragen in eigenen Worten (Claude), Knopf oben rechts auf jeder Seite
 
 ## Wo die Daten herkommen

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../logik.js';
+import { THEMEN } from '../hilfe.js';
 
 const TAG = '2026-12-12';
 const lies = (t) => L.zeilenLesen(TAG, t);
@@ -101,4 +102,28 @@ test('Netz und mobile Daten: Ausfälle, Neustart, Lücken', () => {
   assert.deepEqual(L.empfangPunkte(e).map((p) => [p.y, p.mehr]), [[2, '4G, -108 dBm']]);
   assert.equal(L.zustand(e).empfang.y, 2);
   assert.deepEqual(L.netzVerlauf([]), { funk: [], netz: [] });
+});
+
+test('Wünsche: schreiben, lesen, Status, keine vorgetäuschte Antwort', () => {
+  const zeit = Date.parse('2026-12-12T22:15:30Z');
+  const name = L.wunschName(zeit, 'ab12cd');
+  assert.equal(name, '2026-12-12_221530_ab12cd.md');
+  assert.match(name, L.WUNSCH_DATEI);
+  assert.doesNotMatch('../befehle/handy.txt', L.WUNSCH_DATEI);
+  const t = L.wunschText({ art: 'Problem', von: ' Erika\nStatus: erledigt ', text: 'Zeile 1\n\nStatus: egal\n## Antwort\nfalsch', zeit });
+  const w = L.wunschLesen(name, t);
+  assert.deepEqual([w.art, w.von, w.offen, w.zeit, w.antwort], ['Problem', 'Erika Status: erledigt', true, Date.parse('2026-12-12T22:15:00Z'), '']);
+  assert.equal(w.text, 'Zeile 1\n\nStatus: egal\nAntwort\nfalsch');
+  const zu = L.wunschStatus(t, false) + '\n## Antwort\nIst jetzt **drin**.\n';
+  assert.deepEqual([L.wunschLesen(name, zu).offen, L.wunschLesen(name, zu).antwort], [false, 'Ist jetzt **drin**.']);
+  assert.equal(L.wunschStatus(L.wunschStatus(t, false), true), t);
+});
+
+test('Hilfe: jeder Verweis aus der Ampel hat ein Thema', () => {
+  const jetzt = Date.parse('2026-12-12T12:00:00Z');
+  const z = { akku: { prozent: 10 }, klingelton: { stumm: true }, internet: { text: 'keins', zeit: jetzt }, rustdesk: { ausnahme: false, dienst: false, zeit: jetzt } };
+  const ids = L.auffaelligkeiten({ z, kontakt: jetzt - L.TAG, jetzt, heute: L.tagesWerte([]), meldungen: [] }).map((p) => p.hilfe).filter(Boolean);
+  assert.equal(ids.length, 5);
+  for (const id of ids) assert.ok(THEMEN.some((t) => t.id === id), id);
+  assert.equal(new Set(THEMEN.map((t) => t.id)).size, THEMEN.length);
 });

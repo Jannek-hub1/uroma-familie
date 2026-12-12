@@ -3,6 +3,7 @@ import * as L from './logik.js';
 import { GitHub, TESTBETRIEB, KI_API } from './github.js';
 import { Beispiel } from './beispiel.js';
 import { kurve, saeulen, zeitband } from './diagramm.js';
+import { THEMEN } from './hilfe.js';
 import { Gespraech, MODELLE, schluesselPruefen as kiPruefen, standText } from './assistent.js';
 
 const REPO = 'Jannek-hub1/uroma-handy-logbuch';
@@ -13,7 +14,7 @@ const ALS_APP = matchMedia('(display-mode: standalone)').matches || navigator.st
 // --- Einstellungen: bleiben nur auf diesem Gerät ------------------------------
 
 const ORT = 'uroma-familie';
-const einst = { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', kiSchluessel: '', kiModell: 'gruendlich', beispiel: false };
+const einst = { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', kiSchluessel: '', kiModell: 'gruendlich', name: '', beispiel: false };
 try { Object.assign(einst, JSON.parse(localStorage.getItem(ORT) || '{}')); } catch { /* kaputt = leer */ }
 const merken = () => localStorage.setItem(ORT, JSON.stringify(einst));
 
@@ -50,6 +51,8 @@ const PFADE = {
   technik: 'M12 15.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.300l-2.100 2.100M7.400 16.600l-2.100 2.100',
   links: 'M15 5l-7 7 7 7', rechts: 'M9 5l7 7-7 7',
   frage: 'M4 5h16v11.500H10.500L6 20.500v-4H4zM9.800 9.200a2.200 2.200 0 1 1 3.100 2c-.6.3-.9.7-.9 1.300M12 14.300h.01',
+  ring: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M9.700 9.600a2.400 2.400 0 1 1 3.400 2.200c-.7.4-1.100.8-1.100 1.500M12 16.500h.01',
+  stift: 'M4 20l1-4.500L16.500 4 20 7.500 8.500 19zM14 6.500l3.500 3.500',
   hoch: 'M12 20V5M5.500 11.500 12 5l6.500 6.500', zu: 'M6 6l12 12M18 6 6 18',
   neu: 'M20 11a8 8 0 1 0-.8 4.500M20 5v6h-6',
 };
@@ -94,7 +97,7 @@ function formatiert(text) {
 // --- Daten --------------------------------------------------------------------
 
 let quelle = null;
-const leer = () => ({ tage: [], inhalt: new Map(), kontakt: null, meldungen: null, version: null, befehle: null, fehler: null, geladen: null, laedt: false });
+const leer = () => ({ tage: [], inhalt: new Map(), kontakt: null, meldungen: null, version: null, befehle: null, wuensche: null, fehler: null, geladen: null, laedt: false });
 let daten = leer();
 let gespraech = null;  // Claude-Gespräch, nur im Arbeitsspeicher
 const chat = [];       // was im Fenster steht: {wer: 'ich'|'ki'|'fehler', text, quellen}
@@ -128,6 +131,7 @@ async function laden() {
       still(q.meldungen(), (m) => { d.meldungen = m; }),
       still(q.neuesteVersion(), (v) => { d.version = v; }),
       still(q.befehlsdatei(), (b) => { d.befehle = L.befehleLesen(b.inhalt); }),
+      still(q.wuensche(), (w) => { d.wuensche = w; }),
     ]);
   } catch (e) {
     d.fehler = e;
@@ -148,6 +152,9 @@ const SEITEN = {
   fern: { name: 'Fernwartung', bild: 'funk', bau: fernwartung },
   verlauf: { name: 'Verlauf', bild: 'kurve', bau: verlauf },
   einstellungen: { name: 'Einstellungen', bild: 'regler', bau: einstellungen },
+  // Unterseiten der Übersicht, stehen nicht in der Leiste
+  hilfe: { bau: hilfe, unter: 'uebersicht' },
+  wuensche: { bau: wuensche, unter: 'uebersicht' },
 };
 let seite = 'uebersicht';
 
@@ -160,6 +167,7 @@ function gehe(wohin) {
 
 function kopf(titel, unter) {
   return h('header', { klasse: 'kopf' },
+    SEITEN[seite].unter && h('button', { klasse: 'rund', 'aria-label': 'Zurück', klick: () => gehe(SEITEN[seite].unter) }, bild('links')),
     h('div', {}, h('h1', {}, titel), unter && h('p', { klasse: 'leise' }, unter)),
     h('button', { klasse: 'rund', 'aria-label': 'Assistent fragen', klick: () => assistentOeffnen() }, bild('frage')),
     h('button', { klasse: 'rund neu-laden' + (daten.laedt ? ' dreht' : ''), 'aria-label': 'Neu laden', klick: laden }, bild('neu')));
@@ -169,10 +177,10 @@ function zeichnen() {
   const halter = document.getElementById('seite'), leiste = document.getElementById('leiste');
   if (!quelle) { leiste.hidden = true; halter.replaceChildren(willkommen()); return; }
   leiste.hidden = false;
-  leiste.replaceChildren(...Object.entries(SEITEN).map(([id, s]) =>
-    h('button', { 'aria-current': id === seite ? 'page' : null, klick: () => gehe(id) }, bild(s.bild), h('span', {}, s.name))));
+  leiste.replaceChildren(...Object.entries(SEITEN).filter(([, s]) => !s.unter).map(([id, s]) =>
+    h('button', { 'aria-current': id === (SEITEN[seite].unter ?? seite) ? 'page' : null, klick: () => gehe(id) }, bild(s.bild), h('span', {}, s.name))));
   // Wer gerade etwas eintippt, soll nicht durch neue Daten gestört werden.
-  if (seite === 'einstellungen' && halter.querySelector('.einstellungen') && halter.contains(document.activeElement) && document.activeElement.matches('input')) return;
+  if (halter.querySelector(`.${seite}`) && halter.contains(document.activeElement) && document.activeElement.matches('input, textarea') && ['einstellungen', 'wuensche'].includes(seite)) return;
   halter.replaceChildren(
     einst.beispiel ? h('div', { klasse: 'band' }, 'Beispieldaten – alles erfunden. ', h('button', { klasse: 'textknopf', klick: () => { einst.beispiel = false; merken(); verbinden(); seite = 'uebersicht'; zeichnen(); laden(); } }, 'Beenden')) : '',
     ...[].concat(SEITEN[seite].bau()).filter(Boolean));
@@ -199,7 +207,9 @@ function uebersicht() {
   const ampel = h('section', { klasse: `karte ampel ${rot ? 'rot' : probleme.length ? 'gelb' : 'gruen'}` },
     h('div', { klasse: 'ampel-kopf' }, bild(probleme.length ? 'achtung' : 'haken'),
       h('strong', {}, rot ? 'Bitte kümmern' : probleme.length ? 'Kleinigkeiten' : 'Alles in Ordnung')),
-    probleme.length ? h('ul', {}, probleme.map((p) => h('li', { klasse: p.stufe }, h('strong', {}, p.titel), h('span', {}, p.text)))) : null);
+    probleme.length ? h('ul', {}, probleme.map((p) => h('li', { klasse: p.stufe }, h('strong', {}, p.titel), h('span', {}, p.text),
+      p.hilfe && h('button', { klasse: 'textknopf', klick: () => { hilfeOffen = p.hilfe; gehe('hilfe'); } }, 'Was tun?')))) : null);
+  const offeneWuensche = (daten.wuensche || []).filter((w) => w.offen).length;
 
   const feld = (symbol, name, wert, unter) => h('div', { klasse: 'feld' }, h('div', { klasse: 'feld-name' }, bild(symbol), name), h('div', { klasse: 'feld-wert' }, wert), unter && h('div', { klasse: 'leise' }, unter));
   const anrufe = heute.eingehend + heute.ausgehend;
@@ -214,7 +224,11 @@ function uebersicht() {
 
   const letzte = alleEintraege().filter((e) => e.zeit > jetzt - L.TAG && L.istWichtig(e)).slice(-5).reverse();
   return [titel, fehlerKarte(), ampel,
-    h('button', { klasse: 'fragefeld', klick: () => assistentOeffnen() }, bild('frage'), 'Frag etwas zum Handy …'), felder,
+    h('button', { klasse: 'fragefeld', klick: () => assistentOeffnen() }, bild('frage'), 'Frag etwas zum Handy …'),
+    h('div', { klasse: 'wege' },
+      h('button', { klick: () => { hilfeOffen = null; gehe('hilfe'); } }, bild('ring'), h('span', {}, 'Was tun, wenn\u00a0…?')),
+      h('button', { klick: () => gehe('wuensche') }, bild('stift'), h('span', {}, 'Wünsche, Probleme', offeneWuensche ? h('small', {}, `${offeneWuensche} offen`) : null))),
+    felder,
     letzte.length ? karte('Zuletzt passiert', h('ul', { klasse: 'zeilen' }, letzte.map(zeile)), h('button', { klasse: 'textknopf', klick: () => gehe('logbuch') }, 'Zum Logbuch')) : null,
     offen.length ? karte('Offene Meldungen', offen.map(aufklapp)) : null,
     daten.meldungen?.berichte.length ? karte('Berichte', daten.meldungen.berichte.map(aufklapp)) : null,
@@ -388,6 +402,99 @@ function verlauf() {
   ];
 }
 
+// --- Hilfe: Was tun, wenn …? ---
+
+let hilfeOffen = null; // Thema, das aufgeklappt sein soll
+
+const wohin = (ziel, name, symbol) => h('button', { klasse: 'knopf zweit', klick: () => gehe(ziel) }, bild(symbol), name);
+/** Fehlt eine Angabe in den Einstellungen, führt der Knopf dorthin – sonst stünde da ein Knopf, der nichts tut. */
+const oderEintragen = (da, href, name, symbol, fehlt) => (da ? h('a', { klasse: 'knopf zweit', href }, bild(symbol), name)
+  : h('p', { klasse: 'leise' }, `${fehlt} `, h('button', { klasse: 'textknopf', klick: () => gehe('einstellungen') }, 'Eintragen')));
+const HILFE_KNOEPFE = {
+  anrufen: () => oderEintragen(einst.nummer, `tel:${einst.nummer.replace(/[^\d+]/g, '')}`, 'Uroma anrufen', 'telefon', 'Zum Anrufen fehlt hier Uromas Nummer.'),
+  wecken: () => oderEintragen(einst.nummer && einst.weckCode, L.smsLink(einst.nummer, `Fernwartung ${einst.weckCode}`, IPHONE), 'Weck-SMS schreiben', 'nachricht', 'Für die Weck-SMS fehlen Uromas Nummer und der Weck-Code.'),
+  rustdesk: () => oderEintragen(einst.rustdeskId, `rustdesk://${einst.rustdeskId.replace(/\D/g, '')}`, 'RustDesk öffnen', 'fern', 'Für RustDesk fehlt die RustDesk-ID.'),
+  fern: () => wohin('fern', 'Zur Fernwartung', 'funk'),
+  logbuch: () => wohin('logbuch', 'Zum Logbuch', 'liste'),
+  verlauf: () => wohin('verlauf', 'Zum Verlauf', 'kurve'),
+  einstellungen: () => wohin('einstellungen', 'Zu den Einstellungen', 'regler'),
+};
+
+/** Was das Handy dazu gerade meldet, je Thema ein Satz. */
+function hilfeStand() {
+  const jetzt = L.berlin(), z = L.zustand(alleEintraege());
+  const ton = z.klingelton && (z.klingelton.stumm ? 'Klingelton stumm' : z.klingelton.stufe == null ? 'Klingelton an' : `Klingelton ${z.klingelton.stufe} von 7`);
+  return {
+    benutzt: [z.benutzt && `zuletzt benutzt ${L.wann(z.benutzt, jetzt)} Uhr`, ton].filter(Boolean).join(', '),
+    kontakt: daten.kontakt && `zuletzt gemeldet ${L.vor(jetzt - daten.kontakt)}`,
+    klingelton: ton,
+    akku: z.akku && `${z.akku.prozent} %, ${z.akku.laedt ? 'lädt' : 'Kabel steckt nicht'} (${L.wann(z.akku.zeit, jetzt)} Uhr)`,
+    rustdesk: z.rustdesk && (z.rustdesk.ausnahme && z.rustdesk.dienst ? 'RustDesk ist bereit, das Handy schläft vermutlich nur' : 'RustDesk meldet ein Problem'),
+    internet: z.internet && `${z.internet.text}${z.empfang ? `, Empfang ${z.empfang.y} von 4` : ''} (${L.wann(z.internet.zeit, jetzt)} Uhr)`,
+  };
+}
+
+function hilfe() {
+  const stand = hilfeStand();
+  return h('div', { klasse: 'hilfe' }, kopf('Was tun, wenn …?'),
+    h('section', { klasse: 'karte' }, THEMEN.map((t) => h('details', { klasse: 'aufklapp', open: t.id === hilfeOffen, beiToggle: (ev) => { if (ev.target.open) hilfeOffen = t.id; else if (hilfeOffen === t.id) hilfeOffen = null; } },
+      h('summary', {}, h('span', {}, t.titel), bild('rechts')),
+      h('div', { klasse: 'thema' },
+        stand[t.jetzt] && h('p', { klasse: 'stand' }, h('strong', {}, 'Gerade: '), stand[t.jetzt]),
+        t.einleitung && h('p', {}, t.einleitung),
+        h('ol', {}, t.schritte.map((x) => h('li', {}, x))),
+        t.wichtig && h('p', { klasse: 'merke' }, t.wichtig),
+        t.knoepfe.map((k) => HILFE_KNOEPFE[k]()))))),
+    karte('Nichts davon passt?', h('p', {}, 'Schreib es auf. Jannek sieht es hier in der App und kümmert sich darum.'),
+      wohin('wuensche', 'Problem melden', 'stift')));
+}
+
+// --- Wünsche und Probleme ---
+
+const entwurf = { art: 'Problem', text: '' }; // bleibt stehen, wenn die Seite neu gezeichnet wird
+let wunschLaeuft = false;
+
+async function wuenscheNeu(tun, danach) {
+  if (wunschLaeuft) return;
+  const q = quelle, d = daten;
+  wunschLaeuft = true; document.activeElement?.blur(); zeichnen();
+  try {
+    await tun(q);
+    danach?.();
+    d.wuensche = await q.wuensche();
+  } catch (e) { hinweis(e.message); }
+  wunschLaeuft = false; zeichnen();
+}
+
+function wuensche() {
+  const name = eingabe('Dein Name', einst.name, { type: 'text', autocomplete: 'given-name', autocapitalize: 'words', maxlength: '40', beiInput: (ev) => { einst.name = ev.target.value; merken(); } });
+  const frage = () => (entwurf.art === 'Problem' ? 'Was klappt nicht? Seit wann?' : 'Was wünschst du dir?');
+  const feld = h('textarea', { klasse: 'gross', rows: '4', maxlength: '2000', 'aria-label': 'Beschreibung', placeholder: frage(), beiInput: (ev) => { entwurf.text = ev.target.value; } });
+  feld.value = entwurf.text;
+  const art = h('div', { klasse: 'wahl', role: 'group', 'aria-label': 'Art' }, ['Problem', 'Wunsch'].map((a) => h('button', { type: 'button', 'aria-pressed': String(entwurf.art === a), klick: (ev) => {
+    entwurf.art = a; feld.placeholder = frage();
+    ev.currentTarget.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget)));
+  } }, a)));
+  const form = h('form', { beiSubmit: (ev) => {
+    ev.preventDefault();
+    if (!entwurf.text.trim()) { hinweis('Bitte kurz beschreiben, worum es geht.'); return; }
+    if (!einst.name.trim()) { hinweis('Bitte deinen Namen eintragen.'); return; }
+    wuenscheNeu((q) => q.wunschSchicken({ art: entwurf.art, von: einst.name, text: entwurf.text }), () => { entwurf.text = ''; hinweis('Danke, ist gespeichert.'); });
+  } }, art, feld, name, h('button', { klasse: 'knopf', type: 'submit', disabled: wunschLaeuft }, wunschLaeuft ? 'Speichert …' : 'Abschicken'),
+    h('p', { klasse: 'leise' }, 'Alle mit dieser App können das lesen. Schreib keine Codes oder Passwörter hinein. Wenn es eilt, ruf Jannek an, hier schaut niemand sofort nach.'));
+  const alle = daten.wuensche;
+  const eintrag = (w) => h('li', { klasse: 'wunsch' },
+    h('div', { klasse: 'wunsch-kopf' }, h('strong', {}, w.art), h('span', { klasse: `marke ${w.offen ? 'offen' : ''}` }, w.offen ? 'offen' : 'erledigt')),
+    h('p', { klasse: 'wunsch-text' }, w.text),
+    w.antwort && h('div', { klasse: 'antwort' }, h('strong', {}, 'Antwort'), formatiert(w.antwort)),
+    h('div', { klasse: 'wunsch-fuss' }, h('span', { klasse: 'leise' }, `${w.von}, ${L.kurzDatum(L.datumText(w.zeit))}`),
+      h('button', { klasse: 'textknopf', disabled: wunschLaeuft, klick: () => wuenscheNeu((q) => q.wunschErledigt(w.name, w.offen)) }, w.offen ? 'Als erledigt markieren' : 'Wieder öffnen')));
+  const sortiert = (alle || []).slice().sort((a, b) => b.offen - a.offen || b.zeit - a.zeit);
+  return h('div', { klasse: 'wuensche' }, kopf('Wünsche', 'und Probleme, die jemand bemerkt hat'), fehlerKarte(), karte(null, form),
+    !alle ? (daten.laedt ? null : karte('Bisher', h('p', { klasse: 'leer' }, 'Die Liste ließ sich nicht laden.')))
+      : karte('Bisher', sortiert.length ? h('ul', {}, sortiert.map(eintrag)) : h('p', { klasse: 'leer' }, 'Noch nichts eingetragen.')));
+}
+
 // --- Einstellungen und erster Start ---
 
 const eingabe = (name, wert, attr, hilfe) => h('label', { klasse: 'eingabe' }, h('span', {}, name), h('input', { value: wert, autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', ...attr }), hilfe && h('span', { klasse: 'leise' }, hilfe));
@@ -445,7 +552,8 @@ function einstellungen() {
       h('button', { klasse: 'knopf gefahr', klick: () => {
         if (!confirm('Schlüssel, Nummer und Codes von diesem Gerät löschen?')) return;
         localStorage.removeItem(ORT);
-        Object.assign(einst, { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', kiSchluessel: '', kiModell: 'gruendlich', beispiel: false });
+        Object.assign(einst, { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', kiSchluessel: '', kiModell: 'gruendlich', name: '', beispiel: false });
+        entwurf.text = '';
         verbinden(); seite = 'uebersicht'; zeichnen();
       } }, 'Alles von diesem Gerät löschen')));
 }

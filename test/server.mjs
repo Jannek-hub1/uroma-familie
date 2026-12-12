@@ -12,6 +12,7 @@ const APP = path.resolve(import.meta.dirname, '..');
 const LOG = process.env.LOGBUCH || path.join(os.homedir(), 'uroma-handy-logbuch');
 const TYP = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
 const sha = (t) => createHash('sha1').update(t).digest('hex');
+const zettel = new Map(); // wuensche/, nur im Arbeitsspeicher
 let befehle = fs.readFileSync(path.join(LOG, 'befehle/handy.txt'), 'utf8');
 
 // Spielt Claude nach: erst ein Werkzeug, dann eine Antwort. Prüft dabei, ob die Anfrage stimmig ist. Kostet nichts.
@@ -50,6 +51,21 @@ function api(req, p, frage, koerper) {
       return [200, {}];
     }
     return [200, { content: Buffer.from(befehle).toString('base64').replace(/(.{60})/g, '$1\n'), sha: sha(befehle) }];
+  }
+  if (m[1] === 'contents/wuensche') return zettel.size ? [200, [...zettel].map(([name, t]) => ({ name, sha: sha(t) }))] : [404, {}];
+  const z = /^contents\/wuensche\/([\w-]+\.md)$/.exec(m[1]);
+  if (z) {
+    const alt = zettel.get(z[1]);
+    if (req.method === 'PUT') {
+      const d = JSON.parse(koerper), text = Buffer.from(d.content, 'base64').toString('utf8');
+      if (text.includes('NUR LESEN')) return [403, {}];
+      if (alt ? d.sha !== sha(alt) : d.sha) return [409, {}];
+      zettel.set(z[1], text);
+      console.log('PUT', z[1], d.message, JSON.stringify(text));
+      return [201, {}];
+    }
+    if (alt == null) return [404, {}];
+    return [200, req.headers.accept.includes('raw') ? alt : { content: Buffer.from(alt).toString('base64'), sha: sha(alt) }];
   }
   if (m[1] === 'issues') {
     const l = frage.get('labels');

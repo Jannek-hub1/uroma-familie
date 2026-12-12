@@ -1,5 +1,5 @@
 // Verbindung zum privaten Logbuch-Repository. Der Schlüssel kommt aus den Einstellungen dieses Geräts.
-import { berlin, befehlAnhaengen } from './logik.js';
+import { berlin, befehlAnhaengen, wunschLesen, wunschName, wunschStatus, wunschText, WUNSCH_DATEI } from './logik.js';
 
 const LOKAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 /** Zum Ausprobieren am Mac: http://localhost:8123/?test fragt test/server.mjs statt GitHub. */
@@ -84,6 +84,45 @@ export class GitHub {
   async neuesteVersion() {
     const r = await this.rufe(`/repos/${VERSIONEN}/releases/latest`);
     return { nr: r.name.replace(/^Version\s*/, ''), zeit: berlin(new Date(r.published_at)), text: r.body || '' };
+  }
+
+  /** Die neuesten 40 Wünsche und Probleme, neueste zuerst. Den Ordner gibt es erst ab dem ersten Eintrag. */
+  async wuensche() {
+    const pfad = `/repos/${this.repo}/contents/wuensche`;
+    const liste = await this.rufe(pfad).catch((e) => { if (e.code === 404) return []; throw e; });
+    const dateien = liste.filter((d) => WUNSCH_DATEI.test(d.name)).sort((a, b) => (a.name < b.name ? 1 : -1)).slice(0, 40);
+    return Promise.all(dateien.map(async (d) => {
+      if (!this.dateien.has(d.sha)) this.dateien.set(d.sha, await this.rufe(`${pfad}/${d.name}`, { roh: true }));
+      return wunschLesen(d.name, this.dateien.get(d.sha));
+    }));
+  }
+
+  async wunschSchicken(w) {
+    const zeit = berlin(), name = wunschName(zeit, crypto.randomUUID().slice(0, 6));
+    await this.schreibe(`wuensche/${name}`, 'Neuer Eintrag aus der Familien-App', async () => ({ inhalt: wunschText({ ...w, zeit }) }));
+  }
+
+  async wunschErledigt(name, erledigt) {
+    const pfad = `wuensche/${name}`;
+    await this.schreibe(pfad, erledigt ? 'Wunsch erledigt (Familien-App)' : 'Wunsch wieder offen (Familien-App)', async () => {
+      const d = await this.rufe(`/repos/${this.repo}/contents/${pfad}`);
+      return { inhalt: wunschStatus(b64zuText(d.content), !erledigt), sha: d.sha };
+    });
+  }
+
+  /** Schreibt eine Datei. Kam gleichzeitig jemand dazwischen (409), wird neu gelesen und nochmal geschrieben. */
+  async schreibe(pfad, message, bauen) {
+    for (let versuch = 1; ; versuch++) {
+      const { inhalt, sha } = await bauen();
+      try {
+        await this.rufe(`/repos/${this.repo}/contents/${pfad}`, { methode: 'PUT', daten: { message, content: textZuB64(inhalt), ...(sha ? { sha } : {}) } });
+        return;
+      } catch (e) {
+        if (e.code === 409 && versuch < 3) continue;
+        if (e.code === 403 || e.code === 404) throw new Fehler(403, 'Dieser Schlüssel darf nur lesen. Sag Jannek bitte direkt Bescheid.');
+        throw e;
+      }
+    }
   }
 
   async befehlsdatei() {
