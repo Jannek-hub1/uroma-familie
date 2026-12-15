@@ -127,3 +127,51 @@ test('Hilfe: jeder Verweis aus der Ampel hat ein Thema', () => {
   for (const id of ids) assert.ok(THEMEN.some((t) => t.id === id), id);
   assert.equal(new Set(THEMEN.map((t) => t.id)).size, THEMEN.length);
 });
+
+test('Kontakte: Nummern prüfen', () => {
+  assert.deepEqual(L.nummerPruefen(' 0170  1234567 '), { wert: '0170 1234567', hinweis: '' });
+  assert.equal(L.nummerPruefen('+49 0170 1234567').wert, '+49 170 1234567');
+  assert.equal(L.nummerPruefen('+49 (0) 30 1234567').wert, '+49 30 1234567');
+  assert.equal(L.nummerPruefen('0049 030 1234567').wert, '+49 30 1234567');
+  assert.ok(L.nummerPruefen('+49 0170 1234567').hinweis);
+  assert.equal(L.nummerPruefen('+39 06 1234567').wert, '+39 06 1234567'); // Italien behält die 0
+  assert.ok(L.nummerPruefen('').fehler);
+  assert.ok(L.nummerPruefen('170 1234567').fehler);
+  assert.ok(L.nummerPruefen('0170 12a4567').fehler);
+  assert.ok(L.nummerPruefen('0170+1234567').fehler);
+  assert.ok(L.nummerPruefen('0123').fehler);
+  assert.equal(L.nummerArt('+49 151 2345678'), 'mobile');
+  assert.equal(L.nummerArt('030 1234567'), 'home');
+  assert.equal(L.nummerSchluessel('+49 170 1234567'), L.nummerSchluessel('0170/1234567'));
+});
+
+test('Kontakte: von Google lesen und zurückschreiben, ohne etwas zu verlieren', () => {
+  const p = { resourceName: 'people/c1', etag: 'e1', names: [{ displayName: 'Dr. Klaus Peter Muster', givenName: 'Klaus', middleName: 'Peter', familyName: 'Muster', honorificPrefix: 'Dr.', metadata: { primary: true } }],
+    phoneNumbers: [{ value: '0170 1', type: 'mobile', formattedType: 'Mobil' }, { value: '030 2', type: 'main', formattedType: 'Hauptnummer' }, { value: '' }] };
+  const k = L.kontaktAusGoogle(p);
+  assert.equal(k.name, 'Dr. Klaus Peter Muster');
+  assert.deepEqual(k.nummern.map((n) => n.art), ['mobile', 'main']);
+  assert.deepEqual(L.kontaktFuerGoogle({ ...k, vorname: ' Claus ' }).names, [{ honorificPrefix: 'Dr.', middleName: 'Peter', givenName: 'Claus', familyName: 'Muster' }]);
+  assert.deepEqual(L.kontaktFuerGoogle(k).phoneNumbers, [{ value: '0170 1', type: 'mobile' }, { value: '030 2', type: 'main' }]);
+  assert.equal(L.kontaktAusGoogle({ resourceName: 'people/c2', names: [{ displayName: 'Nur so' }] }).name, 'Nur so');
+});
+
+test('Kontakte: Entwurf prüfen', () => {
+  const alle = [{ id: 'people/c1', name: 'Erika Muster', nummern: [{ wert: '+49 170 1234567' }] }];
+  const neu = (vorname, nachname, ...nummern) => ({ id: null, vorname, nachname, namenRest: {}, nummern: nummern.map((wert) => ({ wert, art: 'mobile' })) });
+  assert.ok(L.kontaktPruefen(neu(' ', '', '0170 7654321'), alle).fehler);
+  assert.ok(L.kontaktPruefen(neu('Max', '', ' '), alle).fehler);
+  assert.ok(L.kontaktPruefen(neu('Max', '', '12'), alle).fehler.startsWith('12:'));
+  const r = L.kontaktPruefen(neu('Max', 'Muster', '+49 0171 7654321', '0171 7654321', ''), alle);
+  assert.deepEqual([r.kontakt.name, r.kontakt.nummern.map((n) => n.wert), r.hinweise.length, r.rueckfragen], ['Max Muster', ['+49 171 7654321'], 1, []]);
+  assert.equal(L.kontaktPruefen(neu('erika', 'muster', '0170 1234567'), alle).rueckfragen.length, 2);
+  assert.deepEqual(L.kontaktPruefen({ ...neu('Erika', 'Muster', '0170 1234567'), id: 'people/c1' }, alle).rueckfragen, []);
+  assert.equal(L.kontakteSuchen(alle, '1234').length, 1);
+  assert.equal(L.kontakteSuchen(alle, 'eri').length, 1);
+  assert.equal(L.kontakteSuchen(alle, 'xy').length, 0);
+});
+
+test('Kontakte: Google-Zugang aus dem Logbuch-Repository', () => {
+  assert.deepEqual(L.googleEinstellungLesen('# Kommentar\nclient_id: 123-abc.apps.googleusercontent.com\nkonto: Uroma@Example.org\n'), { clientId: '123-abc.apps.googleusercontent.com', konto: 'uroma@example.org' });
+  assert.deepEqual(L.googleEinstellungLesen('client_id: irgendwas\n'), { clientId: '', konto: '' });
+});

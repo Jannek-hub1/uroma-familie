@@ -5,6 +5,7 @@ import { Beispiel } from './beispiel.js';
 import { kurve, saeulen, zeitband } from './diagramm.js';
 import { THEMEN } from './hilfe.js';
 import { Gespraech, MODELLE, schluesselPruefen as kiPruefen, standText } from './assistent.js';
+import * as G from './google.js';
 
 const REPO = 'Jannek-hub1/uroma-handy-logbuch';
 const TAGE_VERLAUF = 7;
@@ -55,6 +56,8 @@ const PFADE = {
   stift: 'M4 20l1-4.500L16.500 4 20 7.500 8.500 19zM14 6.500l3.500 3.500',
   hoch: 'M12 20V5M5.500 11.500 12 5l6.500 6.500', zu: 'M6 6l12 12M18 6 6 18',
   neu: 'M20 11a8 8 0 1 0-.8 4.500M20 5v6h-6',
+  person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.500 20.500a7.500 7.500 0 0 1 15 0',
+  plus: 'M12 5v14M5 12h14',
 };
 function bild(name, klasse = 'bild') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -105,6 +108,7 @@ const chat = [];       // was im Fenster steht: {wer: 'ich'|'ki'|'fehler', text,
 function verbinden() {
   daten = leer();
   gespraech = null; chat.length = 0;
+  kt = ktLeer();
   quelle = einst.beispiel ? new Beispiel() : einst.schluessel || TESTBETRIEB ? new GitHub(einst.schluessel || 'test', REPO) : null;
 }
 
@@ -155,11 +159,14 @@ const SEITEN = {
   // Unterseiten der Übersicht, stehen nicht in der Leiste
   hilfe: { bau: hilfe, unter: 'uebersicht' },
   wuensche: { bau: wuensche, unter: 'uebersicht' },
+  kontakte: { bau: kontakte, unter: 'uebersicht' },
+  kontakt: { bau: kontaktSeite, unter: 'kontakte' },
 };
 let seite = 'uebersicht';
 
 function gehe(wohin) {
   seite = wohin;
+  if (wohin === 'kontakte' && (kt.einstellung === undefined || (kontakteDienst() && !kt.liste))) kontakteLaden();
   zeichnen();
   scrollTo(0, 0);
   document.getElementById('seite').focus({ preventScroll: true });
@@ -170,7 +177,7 @@ function kopf(titel, unter) {
     SEITEN[seite].unter && h('button', { klasse: 'rund', 'aria-label': 'Zurück', klick: () => gehe(SEITEN[seite].unter) }, bild('links')),
     h('div', {}, h('h1', {}, titel), unter && h('p', { klasse: 'leise' }, unter)),
     h('button', { klasse: 'rund', 'aria-label': 'Assistent fragen', klick: () => assistentOeffnen() }, bild('frage')),
-    h('button', { klasse: 'rund neu-laden' + (daten.laedt ? ' dreht' : ''), 'aria-label': 'Neu laden', klick: laden }, bild('neu')));
+    h('button', { klasse: 'rund neu-laden' + (daten.laedt ? ' dreht' : ''), 'aria-label': 'Neu laden', klick: () => { laden(); if (seite === 'kontakte') kontakteLaden(); } }, bild('neu')));
 }
 
 function zeichnen() {
@@ -180,7 +187,7 @@ function zeichnen() {
   leiste.replaceChildren(...Object.entries(SEITEN).filter(([, s]) => !s.unter).map(([id, s]) =>
     h('button', { 'aria-current': id === (SEITEN[seite].unter ?? seite) ? 'page' : null, klick: () => gehe(id) }, bild(s.bild), h('span', {}, s.name))));
   // Wer gerade etwas eintippt, soll nicht durch neue Daten gestört werden.
-  if (halter.querySelector(`.${seite}`) && halter.contains(document.activeElement) && document.activeElement.matches('input, textarea') && ['einstellungen', 'wuensche'].includes(seite)) return;
+  if (halter.querySelector(`.${seite}`) && halter.contains(document.activeElement) && document.activeElement.matches('input, textarea, select') && ['einstellungen', 'wuensche', 'kontakte', 'kontakt'].includes(seite)) return;
   halter.replaceChildren(
     einst.beispiel ? h('div', { klasse: 'band' }, 'Beispieldaten – alles erfunden. ', h('button', { klasse: 'textknopf', klick: () => { einst.beispiel = false; merken(); verbinden(); seite = 'uebersicht'; zeichnen(); laden(); } }, 'Beenden')) : '',
     ...[].concat(SEITEN[seite].bau()).filter(Boolean));
@@ -227,7 +234,8 @@ function uebersicht() {
     h('button', { klasse: 'fragefeld', klick: () => assistentOeffnen() }, bild('frage'), 'Frag etwas zum Handy …'),
     h('div', { klasse: 'wege' },
       h('button', { klick: () => { hilfeOffen = null; gehe('hilfe'); } }, bild('ring'), h('span', {}, 'Was tun, wenn\u00a0…?')),
-      h('button', { klick: () => gehe('wuensche') }, bild('stift'), h('span', {}, 'Wünsche, Probleme', offeneWuensche ? h('small', {}, `${offeneWuensche} offen`) : null))),
+      h('button', { klick: () => gehe('wuensche') }, bild('stift'), h('span', {}, 'Wünsche, Probleme', offeneWuensche ? h('small', {}, `${offeneWuensche} offen`) : null)),
+      h('button', { klick: () => gehe('kontakte') }, bild('person'), h('span', {}, 'Uromas Kontakte', h('small', {}, 'ändern und neu anlegen')))),
     felder,
     letzte.length ? karte('Zuletzt passiert', h('ul', { klasse: 'zeilen' }, letzte.map(zeile)), h('button', { klasse: 'textknopf', klick: () => gehe('logbuch') }, 'Zum Logbuch')) : null,
     offen.length ? karte('Offene Meldungen', offen.map(aufklapp)) : null,
@@ -495,6 +503,142 @@ function wuensche() {
       : karte('Bisher', sortiert.length ? h('ul', {}, sortiert.map(eintrag)) : h('p', { klasse: 'leer' }, 'Noch nichts eingetragen.')));
 }
 
+
+// --- Kontakte: direkt in Uromas Google-Konto, das Handy holt sie sich von dort (google.js) ---
+
+const KT_ENTWURF = 'uroma-kontakt-entwurf';
+const ktLeer = () => ({ einstellung: undefined, konto: '', liste: null, laedt: false, fehler: null, falschesKonto: false, suche: '', entwurf: null, speichert: false });
+let kt = ktLeer();
+const sortieren = (liste) => liste.slice().sort((a, b) => a.name.localeCompare(b.name, 'de'));
+
+/** Womit gelesen und geschrieben wird: Beispieldaten, Google (angemeldet) oder null (noch nicht angemeldet). */
+function kontakteDienst() {
+  if (kt.einstellung?.beispiel) return kt.einstellung.beispiel;
+  const z = kt.einstellung?.clientId && G.zugang();
+  return z ? new G.Google(z.token) : null;
+}
+
+async function kontakteLaden() {
+  if (!quelle || kt.laedt) return;
+  const k = kt;
+  k.laedt = true; k.fehler = null; zeichnen();
+  try {
+    if (!k.einstellung?.clientId) k.einstellung = await quelle.googleEinstellung();
+    const d = kontakteDienst();
+    if (d) {
+      const konto = (await d.konto()).toLowerCase();
+      // Wer in Safari mit dem eigenen Google-Konto angemeldet ist, soll nicht aus Versehen die eigenen Kontakte ändern.
+      if (k.einstellung.konto && konto !== k.einstellung.konto) {
+        G.abmelden(); k.falschesKonto = true; k.liste = null;
+        throw new Error(`Angemeldet war ${konto}. Das ist nicht Uromas Google-Konto, deshalb wird nichts gezeigt. Bitte mit Uromas Konto anmelden.`);
+      }
+      k.konto = konto; k.falschesKonto = false;
+      k.liste = sortieren(await d.kontakte());
+    }
+  } catch (e) { k.fehler = e; if (e.code === 401) k.konto = ''; }
+  k.laedt = false;
+  if (k === kt) zeichnen();
+}
+
+function kontakteAnmelden() {
+  if (kt.entwurf) sessionStorage.setItem(KT_ENTWURF, JSON.stringify(kt.entwurf)); // kommt nach der Anmeldung wieder
+  G.anmelden(kt.einstellung.clientId, kt.einstellung.konto, kt.falschesKonto);
+}
+
+const ktFehler = () => kt.fehler && h('section', { klasse: 'karte meldung rot' }, bild('achtung'), h('div', {}, h('strong', {}, kt.fehler.code === 0 ? 'Offline' : 'Das hat nicht geklappt'), h('p', {}, kt.fehler.message)));
+
+const anmeldeKarte = (text) => karte('Anmelden', h('p', {}, text),
+  h('button', { klasse: 'knopf', klick: kontakteAnmelden }, bild('person'), 'Mit Uromas Google-Konto anmelden'),
+  h('p', { klasse: 'leise' }, 'Das Passwort gibst du nur bei Google ein, diese App sieht es nicht. Die Anmeldung gilt hier eine Stunde.'));
+
+function kontakte() {
+  const e = kt.einstellung, d = kontakteDienst();
+  const titel = kopf('Uromas Kontakte', kt.konto && d ? kt.konto : 'in ihrem Google-Konto');
+  if (e === undefined) return [titel, ktFehler() || platzhalter()];
+  if (!e.clientId) return [titel, karte('Noch nicht eingerichtet', h('p', {}, 'Dafür muss Jannek einmal einen Zugang bei Google anlegen. Bis dahin geht es auf contacts.google.com mit Uromas Google-Konto.'))];
+  if (!d) return [titel, ktFehler(), anmeldeKarte('Melde dich mit Uromas Google-Konto an. Dann kannst du ihre Kontakte ändern und neue anlegen. Ihr Handy übernimmt das von selbst.')];
+  if (!kt.liste) return [titel, ktFehler() || platzhalter()];
+  const zeilen = () => {
+    const treffer = L.kontakteSuchen(kt.liste, kt.suche);
+    return treffer.length ? treffer.map((k) => h('li', {}, h('button', { klasse: 'befehl', klick: () => kontaktOeffnen(k) },
+      h('span', {}, h('strong', {}, k.name || 'Ohne Namen'), h('span', { klasse: 'leise' }, k.nummern.map((n) => n.wert).join(' · ') || 'Keine Nummer, steht nicht auf ihrem Handy'),
+        k.nummern.some((n) => { const r = L.nummerPruefen(n.wert); return r.fehler || r.hinweis; }) && h('span', { klasse: 'warnung' }, 'Nummer bitte prüfen, so klappt das Anrufen vielleicht nicht')), bild('rechts'))))
+      : [h('li', { klasse: 'leer' }, 'Nichts gefunden.')];
+  };
+  const liste = h('ul', { klasse: 'befehle kontaktliste' }, zeilen());
+  const suche = h('input', { type: 'search', value: kt.suche, placeholder: 'Name oder Nummer suchen', 'aria-label': 'Suchen', autocomplete: 'off', enterkeyhint: 'search',
+    beiInput: (ev) => { kt.suche = ev.target.value; liste.replaceChildren(...zeilen()); } });
+  return h('div', { klasse: 'kontakte' }, titel, ktFehler(),
+    h('button', { klasse: 'knopf', klick: () => kontaktOeffnen(null) }, bild('plus'), 'Neuer Kontakt'),
+    karte(`${kt.liste.length} Kontakte`, suche, liste),
+    h('p', { klasse: 'leise fuss' }, 'Änderungen sind meist nach ein paar Minuten auf Uromas Handy. Löschen geht hier nicht, nur auf contacts.google.com.'));
+}
+
+function kontaktOeffnen(k) {
+  const leer = () => ({ wert: '', art: 'mobile', neu: true });
+  kt.entwurf = k ? { id: k.id, etag: k.etag, vorname: k.vorname, nachname: k.nachname, namenRest: k.namenRest, nummern: k.nummern.map((n) => ({ ...n })) }
+    : { id: null, vorname: '', nachname: '', namenRest: {}, nummern: [] };
+  if (!kt.entwurf.nummern.length) kt.entwurf.nummern.push(leer());
+  gehe('kontakt');
+}
+
+function kontaktSeite() {
+  const e = kt.entwurf;
+  if (!e) { seite = 'kontakte'; return kontakte(); }
+  const d = kontakteDienst();
+  const vorschau = h('p', { klasse: 'leise vorschau' });
+  const zeigeName = () => { vorschau.textContent = `Auf Uromas Handy steht: ${L.kontaktName(e) || '…'}`; };
+  zeigeName();
+  const name = (titel, feld, ac) => eingabe(titel, e[feld], { type: 'text', autocomplete: ac, autocapitalize: 'words', autocorrect: 'off', maxlength: '60', beiInput: (ev) => { e[feld] = ev.target.value; zeigeName(); } });
+  const nummern = h('div', { klasse: 'nummern' });
+  const nummernZeichnen = () => nummern.replaceChildren(...e.nummern.map((n, i) => {
+    const arten = L.NUMMERN_ARTEN.some(([a]) => a === n.art) ? L.NUMMERN_ARTEN : [...L.NUMMERN_ARTEN, [n.art, n.artName || n.art]];
+    const art = h('select', { 'aria-label': `Art der Nummer ${i + 1}`, beiChange: (ev) => { n.art = ev.target.value; n.neu = false; } },
+      arten.map(([a, t]) => h('option', { value: a, selected: a === n.art }, t)));
+    const feld = h('input', { type: 'tel', value: n.wert, placeholder: '0170 …', 'aria-label': `Nummer ${i + 1}`, autocomplete: 'off',
+      beiInput: (ev) => { n.wert = ev.target.value; if (n.neu) { n.art = L.nummerArt(n.wert); art.value = n.art; } } });
+    return h('div', { klasse: 'nummer' }, feld, art,
+      e.nummern.length > 1 && h('button', { type: 'button', klasse: 'rund klein', 'aria-label': `Nummer ${i + 1} entfernen`, klick: () => { e.nummern.splice(i, 1); nummernZeichnen(); } }, bild('zu')));
+  }));
+  nummernZeichnen();
+  const form = h('form', { beiSubmit: (ev) => { ev.preventDefault(); kontaktSpeichern(); } },
+    name('Vorname', 'vorname', 'given-name'), name('Nachname', 'nachname', 'family-name'),
+    h('div', { klasse: 'eingabe' }, h('span', {}, 'Nummern'), nummern,
+      h('button', { type: 'button', klasse: 'textknopf', klick: () => { e.nummern.push({ wert: '', art: 'mobile', neu: true }); nummernZeichnen(); nummern.querySelector('.nummer:last-child input').focus(); } }, 'Weitere Nummer')),
+    vorschau,
+    h('button', { klasse: 'knopf', type: 'submit', disabled: kt.speichert }, kt.speichert ? 'Speichert …' : 'Speichern'),
+    h('button', { klasse: 'knopf zweit', type: 'button', klick: () => { kt.entwurf = null; gehe('kontakte'); } }, 'Abbrechen'));
+  return h('div', { klasse: 'kontakt' }, kopf(e.id ? 'Kontakt ändern' : 'Neuer Kontakt'), ktFehler(),
+    !d && anmeldeKarte('Die Anmeldung ist abgelaufen. Was du eingetragen hast, bleibt stehen.'),
+    karte(null, form));
+}
+
+async function kontaktSpeichern() {
+  const d = kontakteDienst();
+  if (kt.speichert) return;
+  if (!d) { hinweis('Die Anmeldung ist abgelaufen. Bitte neu anmelden, deine Eingaben bleiben stehen.'); zeichnen(); scrollTo(0, 0); return; }
+  const r = L.kontaktPruefen(kt.entwurf, kt.liste || []);
+  if (r.fehler) { hinweis(r.fehler); return; }
+  const vorher = (kt.liste || []).find((x) => x.id === r.kontakt.id);
+  const entfernt = (vorher?.nummern || []).filter((n) => !r.kontakt.nummern.some((m) => L.nummerSchluessel(m.wert) === L.nummerSchluessel(n.wert)));
+  const fragen = [...entfernt.map((n) => `Die Nummer ${n.wert} wird entfernt.`), ...r.rueckfragen];
+  if (fragen.length && !confirm(`${fragen.join('\n')}\n\nTrotzdem speichern?`)) return;
+  const k = kt;
+  k.speichert = true; document.activeElement?.blur(); zeichnen();
+  try {
+    const neu = r.kontakt.id ? await d.aendern(r.kontakt) : await d.anlegen(r.kontakt);
+    k.liste = sortieren([...(k.liste || []).filter((x) => x.id !== neu.id), neu]);
+    k.entwurf = null; k.speichert = false;
+    hinweis([r.kontakt.id ? 'Gespeichert.' : 'Angelegt.', ...r.hinweise, 'Auf Uromas Handy ist es in ein paar Minuten da.'].join(' '));
+    if (k === kt) gehe('kontakte');
+  } catch (e) {
+    k.speichert = false; hinweis(e.message);
+    if (k !== kt) return;
+    // Jemand anderes war schneller: frisch laden, damit nichts überschrieben wird
+    if (e.code === 409) { k.entwurf = null; gehe('kontakte'); kontakteLaden(); } else zeichnen();
+  }
+}
+
 // --- Einstellungen und erster Start ---
 
 const eingabe = (name, wert, attr, hilfe) => h('label', { klasse: 'eingabe' }, h('span', {}, name), h('input', { value: wert, autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', ...attr }), hilfe && h('span', { klasse: 'leise' }, hilfe));
@@ -552,6 +696,7 @@ function einstellungen() {
       h('button', { klasse: 'knopf gefahr', klick: () => {
         if (!confirm('Schlüssel, Nummer und Codes von diesem Gerät löschen?')) return;
         localStorage.removeItem(ORT);
+        G.abmelden(); sessionStorage.clear();
         Object.assign(einst, { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', kiSchluessel: '', kiModell: 'gruendlich', name: '', beispiel: false });
         entwurf.text = '';
         verbinden(); seite = 'uebersicht'; zeichnen();
@@ -649,9 +794,21 @@ if (sicht) { sicht.addEventListener('resize', anpassen); sicht.addEventListener(
 
 // --- Start ----------------------------------------------------------------------
 
+// Zurück von der Google-Anmeldung (Kontakte)?
+const rueckkehr = G.rueckkehrLesen();
 verbinden();
+if (rueckkehr) {
+  seite = 'kontakte';
+  try {
+    const e = JSON.parse(sessionStorage.getItem(KT_ENTWURF) || 'null');
+    if (e && rueckkehr.ok) { kt.entwurf = e; seite = 'kontakt'; }
+  } catch { /* ohne Entwurf */ }
+  sessionStorage.removeItem(KT_ENTWURF);
+  if (rueckkehr.fehler) hinweis(rueckkehr.fehler);
+}
 zeichnen();
 laden();
+if (rueckkehr) kontakteLaden();
 
 // Beim Zurückkommen auffrischen. Solange ein Befehl wartet, jede Minute nachsehen.
 const alt = () => Date.now() - (daten.geladen || 0);

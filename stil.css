@@ -205,3 +205,16 @@ textarea { flex: 1; font: inherit; color: inherit; resize: none; border: 1px sol
 #hinweis { position: fixed; left: 16px; right: 16px; bottom: calc(var(--leiste) + env(safe-area-inset-bottom) + 14px); margin: 0 auto; max-width: 420px; background: var(--text); color: var(--grund); border-radius: 13px; padding: 13px 16px; text-align: center; font-size: 15px; opacity: 0; pointer-events: none; transform: translateY(8px); transition: .2s; z-index: 3; }
 #hinweis.da { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Uromas Kontakte */
+.wege > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.kontakte input[type=search] { margin-bottom: 6px; }
+.kontaktliste .befehl > span:first-child { min-width: 0; }
+.kontaktliste .leise { overflow-wrap: anywhere; }
+.nummer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.nummer select { font-size: 16px; padding: 12px 10px; border: 1px solid var(--linie); border-radius: 12px; background: var(--feld); }
+.rund.klein { width: 38px; height: 38px; background: var(--feld); }
+.rund.klein .bild { width: 18px; }
+.vorschau { background: var(--feld); border-radius: 10px; padding: 9px 12px; margin: 0 0 14px; }
+.fuss { padding: 0 4px; }
+.kontaktliste .warnung { color: var(--rot); font-size: 14px; font-weight: 600; }

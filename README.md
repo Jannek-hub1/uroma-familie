@@ -12,6 +12,9 @@ Läuft auf iPhone und Android, wird auf den Home-Bildschirm gelegt. Kein Server,
 - **Wünsche, Probleme:** Jeder schreibt auf, was fehlt oder nicht klappt. Liegt als Datei je Eintrag im
   Logbuch-Repository unter `wuensche/` (Format in `LIESMICH.md` dort)
 - **Assistent:** freie Fragen in eigenen Worten (Claude), Knopf oben rechts auf jeder Seite
+- **Uromas Kontakte:** Kontakte ändern und neu anlegen, direkt in Uromas Google-Konto (`google.js`). Ihr Handy
+  übernimmt sie über die Google-Synchronisierung von selbst, die App am Handy lädt das Telefonbuch dann neu.
+  Löschen geht nur auf contacts.google.com
 
 ## Wo die Daten herkommen
 
@@ -28,6 +31,37 @@ GitHub → Settings → Developer settings → Personal access tokens → **Fine
 
 Auf dem iPhone zuerst in Safari „Zum Home-Bildschirm“, dann die App von dort öffnen und erst dort den Schlüssel
 eintragen: Safari und die App auf dem Home-Bildschirm haben getrennte Speicher.
+
+## Uromas Kontakte
+
+Die Familien-App spricht direkt mit Google (People API). Wer Kontakte ändern will, meldet sich in der App mit
+**Uromas** Google-Konto an. Das Passwort gibt man nur bei Google ein, die App bekommt einen Zugang für eine Stunde
+(nur in dieser Sitzung gespeichert). Die Kontakte werden nur angezeigt, nie gespeichert.
+- Ist jemand mit einem anderen Google-Konto angemeldet, zeigt die App nichts und bittet um Uromas Konto. So ändert
+  niemand aus Versehen die eigenen Kontakte.
+- Nummern werden geprüft: Mit Vorwahl, „+49 0…“ wird zu „+49 …“ (sonst klappt das Anrufen nicht). Eine Nummer, die
+  schon jemand anderem gehört, ein doppelter Name und entfernte Nummern müssen bestätigt werden.
+- Hat jemand den Kontakt gleichzeitig geändert, wird nichts überschrieben (etag), die App lädt neu.
+- Bei der ersten Anmeldung zeigt Google „Diese App wurde nicht von Google überprüft“: auf „Weiter“ tippen.
+  Meldet man sich auf einem neuen Gerät an, will Google das vielleicht bestätigen lassen, dann kommt der Code
+  als SMS auf Uromas Handy.
+
+**Einmal einrichten (Jannek, in der Google Cloud Console, console.cloud.google.com):**
+1. Neues Projekt „Uroma-Familie“ anlegen.
+2. APIs und Dienste → Bibliothek → **People API** aktivieren.
+3. Google Auth Platform → Branding: App-Name „Uroma-Familie“. Zielgruppe: **Extern**, Status **Testen** lassen und
+   bei Testnutzer **Uromas Google-Adresse** eintragen. Nur sie kann sich dann anmelden, eine Prüfung durch Google
+   ist nicht nötig.
+4. Clients → Client erstellen → **Webanwendung**.
+   - Autorisierte JavaScript-Quellen: `https://jannek-hub1.github.io`
+   - Autorisierte Weiterleitungs-URIs: `https://jannek-hub1.github.io/uroma-familie/`
+5. Die Client-ID (endet auf `.apps.googleusercontent.com`) im **Logbuch-Repository** als Datei `familie/google.txt`
+   ablegen. Hier im öffentlichen Ordner steht sie nicht:
+
+       client_id: ….apps.googleusercontent.com
+       konto: Uromas Google-Adresse
+
+   Die App liest die Datei mit dem GitHub-Schlüssel. Fehlt sie, steht auf der Seite „Noch nicht eingerichtet“.
 
 ## Assistent
 
@@ -46,7 +80,8 @@ Websuche. Befehle ans Handy kann er nicht schicken. Das Gespräch bleibt im Arbe
 
     npm test                  # Auswertung des Logbuchs und Assistent, ohne Netz
     node test/server.mjs      # http://localhost:8123/?test – spielt GitHub nach, mit dem lokalen Logbuch-Klon,
-                              # und Claude (Schlüssel dort: sk-ant-test, kostet nichts).
+                              # Claude (Schlüssel dort: sk-ant-test, kostet nichts) und Google mit erfundenen
+                              # Kontakten. Die erste Anmeldung landet absichtlich im falschen Konto.
                               # Befehle landen dabei NICHT beim echten Handy.
 
 Ändert sich das Format im Logbuch (App) oder kommt ein Fernbefehl dazu: `logik.js` anpassen

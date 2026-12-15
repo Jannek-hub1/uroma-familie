@@ -330,3 +330,108 @@ export function wunschLesen(name, inhalt) {
 
 /** Setzt nur die Statuszeile im Kopf, alles andere bleibt, wie es ist. */
 export const wunschStatus = (inhalt, offen) => inhalt.replace(/^Status: .*$/m, `Status: ${offen ? 'offen' : 'erledigt'}`);
+
+// --- Kontakte in Uromas Google-Konto (google.js, Seite „Kontakte“) ------------------
+
+/** Arten wie auf Uromas Handy (Adressbuch.kt), mit Googles Namen. Andere Arten von Google bleiben, wie sie sind. */
+export const NUMMERN_ARTEN = [['mobile', 'Handy'], ['home', 'Festnetz'], ['work', 'Arbeit'], ['other', 'Sonstige']];
+
+/** Wie auf dem Handy: Deutsche Handynummern beginnen mit 015, 016 oder 017. */
+export function nummerArt(nummer) {
+  let d = nummer.replace(/[^\d+]/g, '');
+  d = d.startsWith('+49') ? '0' + d.slice(3) : d.startsWith('0049') ? '0' + d.slice(4) : d;
+  return /^01[567]/.test(d) ? 'mobile' : 'home';
+}
+
+/** Vergleicht wie das Handy über die letzten 9 Ziffern, damit „+49 170 …“ und „0170 …“ zusammenpassen. */
+export const nummerSchluessel = (n) => n.replace(/\D/g, '').slice(-9);
+
+/**
+ * Prüft eine eingetippte Nummer. „+49 0170 …“ bzw. „+49 (0) 170 …“ wird zu „+49 170 …“: Mit der 0 dazwischen
+ * kommt der Anruf nicht durch (so war es bei einem Kontakt am 14.12.2026). Gibt {wert, hinweis} oder {fehler}.
+ */
+export function nummerPruefen(text) {
+  let wert = text.trim().replace(/\s+/g, ' '), hinweis = '';
+  if (!wert) return { fehler: 'Bitte eine Nummer eintragen.' };
+  if (/[^\d+ ()/.-]/.test(wert) || wert.lastIndexOf('+') > 0) return { fehler: 'Bitte nur Ziffern und Leerzeichen eintragen, vorne darf ein + stehen.' };
+  const m = /^(?:\+|00)\s*(49|43|41)[\s/.-]*(?:\(0\)|0)[\s/.-]*(?=[1-9])/.exec(wert);
+  if (m) { wert = `+${m[1]} ${wert.slice(m[0].length)}`; hinweis = `Die 0 nach +${m[1]} ist weggelassen, sonst klappt das Anrufen nicht.`; }
+  const ziffern = wert.replace(/\D/g, '');
+  if (!/^[+0]/.test(wert)) return { fehler: 'Bitte mit Vorwahl eintragen, also vorne mit 0 oder +.' };
+  if (ziffern.length < 6) return { fehler: 'Die Nummer ist zu kurz.' };
+  if (ziffern.length > 15) return { fehler: 'Die Nummer ist zu lang.' };
+  return { wert, hinweis };
+}
+
+const NAMEN_REST = ['honorificPrefix', 'middleName', 'honorificSuffix'];
+
+/** Ein Kontakt von Google in einfacher Form. Was die App nicht anzeigt (zweiter Vorname, Titel), bleibt erhalten. */
+export function kontaktAusGoogle(p) {
+  const n = (p.names || []).find((x) => x.metadata?.primary) || p.names?.[0] || {};
+  const rest = Object.fromEntries(NAMEN_REST.filter((f) => n[f]).map((f) => [f, n[f]]));
+  const k = {
+    id: p.resourceName, etag: p.etag, vorname: n.givenName || '', nachname: n.familyName || '', namenRest: rest,
+    nummern: (p.phoneNumbers || []).filter((t) => t.value).map((t) => ({ wert: t.value, art: t.type || nummerArt(t.value), artName: t.formattedType || '' })),
+  };
+  k.name = kontaktName(k) || n.displayName || n.unstructuredName || '';
+  return k;
+}
+
+/** So heißt der Kontakt auf Uromas Handy (Vorname zuerst). */
+export const kontaktName = (k) => [k.namenRest?.honorificPrefix, k.vorname, k.namenRest?.middleName, k.nachname, k.namenRest?.honorificSuffix]
+  .map((x) => (x || '').trim()).filter(Boolean).join(' ');
+
+/** Was an Google geht: der Name (ohne Verlust von zweitem Vornamen und Titel) und alle Nummern. */
+export function kontaktFuerGoogle(k) {
+  const name = { ...k.namenRest, givenName: k.vorname.trim(), familyName: k.nachname.trim() };
+  for (const f of Object.keys(name)) if (!name[f]) delete name[f];
+  return { names: [name], phoneNumbers: k.nummern.map((n) => ({ value: n.wert, type: n.art })) };
+}
+
+/**
+ * Prüft einen Entwurf vor dem Speichern. [alle] = die übrigen Kontakte.
+ * Gibt {fehler} oder {kontakt, hinweise, rueckfragen} zurück. Rückfragen muss man bestätigen (doppelte Nummer, gleicher Name).
+ */
+export function kontaktPruefen(entwurf, alle) {
+  const k = { ...entwurf, vorname: entwurf.vorname.trim().replace(/\s+/g, ' '), nachname: entwurf.nachname.trim().replace(/\s+/g, ' ') };
+  if (!k.vorname && !k.nachname) return { fehler: 'Bitte einen Namen eintragen.' };
+  const hinweise = [], nummern = [], gesehen = new Set();
+  for (const n of entwurf.nummern) {
+    if (!n.wert.trim()) continue;
+    const p = nummerPruefen(n.wert);
+    if (p.fehler) return { fehler: `${n.wert.trim()}: ${p.fehler}` };
+    if (p.hinweis) hinweise.push(p.hinweis);
+    const s = nummerSchluessel(p.wert);
+    if (gesehen.has(s)) continue;
+    gesehen.add(s);
+    nummern.push({ ...n, wert: p.wert });
+  }
+  if (!nummern.length) return { fehler: 'Bitte mindestens eine Nummer eintragen. Ohne Nummer erscheint der Kontakt nicht auf Uromas Handy.' };
+  k.nummern = nummern;
+  k.name = kontaktName(k);
+  const andere = alle.filter((a) => a.id !== k.id), rueckfragen = [];
+  for (const n of nummern) {
+    const wer = andere.find((a) => a.nummern.some((x) => nummerSchluessel(x.wert) === nummerSchluessel(n.wert)));
+    if (wer) rueckfragen.push(`Die Nummer ${n.wert} gehört schon zu „${wer.name}“.`);
+  }
+  if (andere.some((a) => a.name.toLowerCase() === k.name.toLowerCase())) rueckfragen.push(`Den Namen „${k.name}“ gibt es schon.`);
+  return { kontakt: k, hinweise, rueckfragen };
+}
+
+/** Suche nach Name oder Nummer (ab 3 Ziffern). */
+export function kontakteSuchen(liste, suche) {
+  const s = suche.trim().toLowerCase(), z = s.replace(/\D/g, '');
+  if (!s) return liste;
+  return liste.filter((k) => k.name.toLowerCase().includes(s) || (z.length >= 3 && k.nummern.some((n) => n.wert.replace(/\D/g, '').includes(z))));
+}
+
+/**
+ * Zugang der Familien-App zu Google: Datei familie/google.txt im Logbuch-Repository (legt Jannek an, README).
+ *   client_id: ….apps.googleusercontent.com
+ *   konto: Uromas Google-Adresse
+ */
+export function googleEinstellungLesen(text) {
+  const feld = (f) => new RegExp(`^\\s*${f}\\s*:\\s*(\\S+)\\s*$`, 'mi').exec(text)?.[1] || '';
+  const clientId = feld('client_id'), konto = feld('konto').toLowerCase();
+  return { clientId: /^[\w.-]+\.apps\.googleusercontent\.com$/.test(clientId) ? clientId : '', konto: /^[^@\s]+@[^@\s]+$/.test(konto) ? konto : '' };
+}

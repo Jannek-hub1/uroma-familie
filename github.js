@@ -1,5 +1,5 @@
 // Verbindung zum privaten Logbuch-Repository. Der Schlüssel kommt aus den Einstellungen dieses Geräts.
-import { berlin, befehlAnhaengen, wunschLesen, wunschName, wunschStatus, wunschText, WUNSCH_DATEI } from './logik.js';
+import { berlin, befehlAnhaengen, googleEinstellungLesen, wunschLesen, wunschName, wunschStatus, wunschText, WUNSCH_DATEI } from './logik.js';
 
 const LOKAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 /** Zum Ausprobieren am Mac: http://localhost:8123/?test fragt test/server.mjs statt GitHub. */
@@ -79,6 +79,12 @@ export class GitHub {
     const hole = (name, titel) => this.rufe(`/repos/${this.repo}/contents/wissen/${name}.md`, { roh: true })
       .then((t) => `<anleitung titel="${titel}">\n${t}\n</anleitung>`).catch(() => '');
     return (await Promise.all([hole('einrichtung', 'Einrichtung und Bedienung für die Familie'), hole('anleitung', 'Gedrucktes Heft für Uroma')])).filter(Boolean).join('\n\n');
+  }
+
+  /** Zugang zu Uromas Google-Kontakten (familie/google.txt, legt Jannek an). Fehlt die Datei: leer. */
+  async googleEinstellung() {
+    const t = await this.rufe(`/repos/${this.repo}/contents/familie/google.txt`, { roh: true }).catch((e) => { if (e.code === 404) return ''; throw e; });
+    return googleEinstellungLesen(t);
   }
 
   async neuesteVersion() {

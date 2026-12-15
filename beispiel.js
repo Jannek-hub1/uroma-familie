@@ -1,5 +1,5 @@
 // Erfundene Daten zum Anschauen ohne Schlüssel. Keine echten Namen, keine echten Ereignisse.
-import { berlin, datumText, uhr, befehlAnhaengen, wunschLesen, wunschName, wunschStatus, wunschText, TAG } from './logik.js';
+import { berlin, datumText, uhr, befehlAnhaengen, kontaktAusGoogle, kontaktFuerGoogle, wunschLesen, wunschName, wunschStatus, wunschText, TAG } from './logik.js';
 
 const PERSONEN = ['Erika', 'Max', 'Sabine', 'Thomas'];
 
@@ -33,6 +33,26 @@ function tagText(datum, nr, bis) {
   return z.join('\n');
 }
 
+/** Erfundenes Google-Adressbuch, nur im Arbeitsspeicher. */
+class KontakteBeispiel {
+  constructor() {
+    this.nr = 0;
+    this.personen = new Map();
+    for (const [vor, nach, ...nummern] of [['Erika', 'Muster', '0170 0000001'], ['Max', 'Muster', '0170 0000002', '030 0000002'], ['Sabine', 'Beispiel', '0160 0000003'], ['Thomas', '', '+49 0151 0000004']])
+      this.speichern({ vorname: vor, nachname: nach, namenRest: {}, nummern: nummern.map((wert) => ({ wert, art: wert.startsWith('030') ? 'home' : 'mobile' })) });
+  }
+  speichern(k, id = `people/b${++this.nr}`) {
+    const g = kontaktFuerGoogle(k);
+    const p = { resourceName: id, etag: 'e' + Math.random(), names: g.names, phoneNumbers: g.phoneNumbers };
+    this.personen.set(id, p);
+    return kontaktAusGoogle(p);
+  }
+  async konto() { return 'beispiel@example.org'; }
+  async kontakte() { return [...this.personen.values()].map(kontaktAusGoogle).sort((a, b) => a.name.localeCompare(b.name, 'de')); }
+  async anlegen(k) { return this.speichern(k); }
+  async aendern(k) { return this.speichern(k, k.id); }
+}
+
 export class Beispiel {
   constructor() {
     this.befehle = '1 status   # gestern 19:55\n';
@@ -55,6 +75,7 @@ export class Beispiel {
   async wunschSchicken(w) { const zeit = berlin(); this.zettel.set(wunschName(zeit, 'n' + this.zettel.size), wunschText({ ...w, zeit })); }
   async wunschErledigt(name, erledigt) { this.zettel.set(name, wunschStatus(this.zettel.get(name), !erledigt)); }
   async wissen() { return ''; }
+  async googleEinstellung() { return { clientId: 'beispiel', konto: '', beispiel: new KontakteBeispiel() }; }
   async neuesteVersion() { return { nr: '24', zeit: berlin() - 3 * TAG, text: '' }; }
   async befehlsdatei() { return { inhalt: this.befehle }; }
   async befehlSchicken(b) { const n = befehlAnhaengen(this.befehle, b, berlin()); this.befehle = n.inhalt; return n; }
