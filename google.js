@@ -1,4 +1,4 @@
-// Uromas Kontakte: direkt in ihrem Google-Konto (Google People API). Das Handy holt sie sich von dort selbst.
+// Kontakte der Person mit dem Handy (in der App „Uromas Kontakte“): direkt in deren Google-Konto (Google People API). Das Handy holt sie sich von dort selbst.
 // Angemeldet wird mit Uromas Google-Konto über Google (OAuth, „Token“-Verfahren ohne Server und ohne fremde Bibliothek).
 // Der Zugangs-Token gilt eine Stunde und liegt nur in dieser Sitzung (sessionStorage), das Passwort sieht die App nie.
 import { kontaktAusGoogle, kontaktFuerGoogle } from './logik.js';
@@ -81,7 +81,7 @@ export class Google {
     try { grund = (await r.json()).error?.status || ''; } catch { /* ohne Text */ }
     if (r.status === 401) { abmelden(); throw new GoogleFehler(401, 'Die Anmeldung ist abgelaufen. Bitte neu anmelden.'); }
     if (r.status === 400 && grund === 'FAILED_PRECONDITION') throw new GoogleFehler(409, 'Jemand hat den Kontakt gerade auch geändert. Schau ihn dir bitte nochmal an und trag deine Änderung neu ein.');
-    if (r.status === 403) throw new GoogleFehler(403, 'Google erlaubt das nicht. Sag Jannek bitte Bescheid.');
+    if (r.status === 403) throw new GoogleFehler(403, 'Google erlaubt das nicht. Ist der Zugang bei Google fertig eingerichtet (README der Familien-App)?');
     if (r.status === 429) throw new GoogleFehler(429, 'Zu viele Änderungen auf einmal. Bitte in einer Minute nochmal.');
     throw new GoogleFehler(r.status, `Google antwortet mit Fehler ${r.status}.`);
   }

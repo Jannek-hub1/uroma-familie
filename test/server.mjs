@@ -85,9 +85,37 @@ function google(req, p, frage, koerper, res) {
   return [404, {}];
 }
 
+// Andere Familien: Schlüssel „fremd“ sieht nur ein Verzeichnis (ohne Einstellungsdatei, noch ohne Logbuch),
+// „viele“ sieht drei zur Auswahl. Alles andere ist Janneks Verzeichnis mit dem lokalen Logbuch-Klon.
+const FREMD = 'familie-test/oma-handy-logbuch';
+const VERZEICHNISSE = { fremd: [FREMD], viele: ['jemand/fotos', 'jemand/opa-logbuch', 'jemand/oma-logbuch'], leer: [] };
+const personDateien = new Map(); // Verzeichnis → Inhalt, nur im Arbeitsspeicher
+if (fs.existsSync(path.join(LOG, 'familie/einstellungen.txt'))) personDateien.set('Jannek-hub1/uroma-handy-logbuch', fs.readFileSync(path.join(LOG, 'familie/einstellungen.txt'), 'utf8'));
+
 function api(req, p, frage, koerper) {
-  const m = /^\/repos\/[^/]+\/[^/]+\/(.*)$/.exec(p);
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  if (token === 'kaputt') return [401, {}];
+  if (p.startsWith('/user/repos')) return [200, (VERZEICHNISSE[token] || ['Jannek-hub1/uroma-handy-logbuch']).map((full_name) => ({ full_name }))];
+  if (/^\/repos\/[^/]+\/[^/]+$/.test(p)) return [200, {}];
+  const m = /^\/repos\/([^/]+\/[^/]+)\/(.*)$/.exec(p);
   if (!m) return [404, {}];
+  const repo = m[1];
+  m[1] = m[2];
+  if (m[1] === 'contents/familie/einstellungen.txt') {
+    const alt = personDateien.get(repo);
+    if (req.method === 'PUT') {
+      const d = JSON.parse(koerper);
+      if (alt ? d.sha !== sha(alt) : d.sha) return [409, {}];
+      personDateien.set(repo, Buffer.from(d.content, 'base64').toString('utf8'));
+      console.log('PUT', repo, d.message, JSON.stringify(personDateien.get(repo)));
+      return [200, {}];
+    }
+    if (alt == null) return [404, {}];
+    return [200, req.headers.accept.includes('raw') ? alt : { content: Buffer.from(alt).toString('base64'), sha: sha(alt) }];
+  }
+  // Die fremde Familie hat noch kein Logbuch, bis ihr „Handy“ einmal hochgeladen hat (?test&neu → Schlüssel „fremd“)
+  if (repo === FREMD && m[1].startsWith('contents/handy')) return [404, {}];
+  if (repo === FREMD && m[1] === 'commits') return [200, []];
   if (m[1] === 'contents/handy') return [200, fs.readdirSync(path.join(LOG, 'handy')).map((name) => ({ name, sha: sha(fs.readFileSync(path.join(LOG, 'handy', name))) }))];
   const tag = /^contents\/handy\/(\d{4}-\d\d-\d\d\.txt)$/.exec(m[1]);
   if (tag) return [200, fs.readFileSync(path.join(LOG, 'handy', tag[1]), 'utf8')];

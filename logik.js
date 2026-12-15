@@ -165,7 +165,7 @@ export function tagesWerte(eintraege) {
  * Was ist gerade nicht in Ordnung? Liste aus {stufe: 'rot'|'gelb', titel, text}.
  * kontakt = letzter Upload des Handys (Berlin-Wanduhr), heute = tagesWerte von heute.
  */
-export function auffaelligkeiten({ z, kontakt, jetzt, heute, meldungen }) {
+export function auffaelligkeiten({ z, kontakt, jetzt, heute, meldungen, P = person() }) {
   const a = [];
   if (heute?.hilfe) a.push({ stufe: 'rot', titel: 'Hilfe-Knopf benutzt', text: `Heute um ${uhr(heute.hilfe)} Uhr.` });
   if (kontakt && jetzt - kontakt > FUNKSTILLE) {
@@ -177,7 +177,7 @@ export function auffaelligkeiten({ z, kontakt, jetzt, heute, meldungen }) {
   }
   if (z.klingelton && (z.klingelton.stumm || (z.klingelton.stufe ?? 7) <= KLINGELTON_LEISE)) {
     a.push({ stufe: 'gelb', hilfe: 'klingelt-nicht', titel: z.klingelton.stumm ? 'Klingelton ist stumm' : `Klingelton ist leise (${z.klingelton.stufe} von 7)`,
-      text: 'Anrufe überhört sie dann vielleicht.' });
+      text: `Anrufe überhört ${P.sie} dann vielleicht.` });
   }
   if (heute?.verpasstOffen) {
     a.push({ stufe: 'gelb', titel: heute.verpasstOffen === 1 ? '1 verpasster Anruf' : `${heute.verpasstOffen} verpasste Anrufe`,
@@ -406,7 +406,7 @@ export function kontaktPruefen(entwurf, alle) {
     gesehen.add(s);
     nummern.push({ ...n, wert: p.wert });
   }
-  if (!nummern.length) return { fehler: 'Bitte mindestens eine Nummer eintragen. Ohne Nummer erscheint der Kontakt nicht auf Uromas Handy.' };
+  if (!nummern.length) return { fehler: 'Bitte mindestens eine Nummer eintragen. Ohne Nummer erscheint der Kontakt nicht auf dem Handy.' };
   k.nummern = nummern;
   k.name = kontaktName(k);
   const andere = alle.filter((a) => a.id !== k.id), rueckfragen = [];
@@ -434,4 +434,51 @@ export function googleEinstellungLesen(text) {
   const feld = (f) => new RegExp(`^\\s*${f}\\s*:\\s*(\\S+)\\s*$`, 'mi').exec(text)?.[1] || '';
   const clientId = feld('client_id'), konto = feld('konto').toLowerCase();
   return { clientId: /^[\w.-]+\.apps\.googleusercontent\.com$/.test(clientId) ? clientId : '', konto: /^[^@\s]+@[^@\s]+$/.test(konto) ? konto : '' };
+}
+
+// --- Für wen ist das Handy? Datei familie/einstellungen.txt im Logbuch-Repository jeder Familie ---------------
+
+export const PERSON_DATEI = 'familie/einstellungen.txt';
+const ORDNER_GUELTIG = /^[\w-]{1,40}$/;
+
+/** Liest die Datei. Fehlt etwas, gilt: „Oma“, sie, Ordner „handy“. */
+export function personLesen(text) {
+  const feld = (f) => new RegExp(`^\\s*${f}\\s*:[ \\t]*(.*?)\\s*$`, 'mi').exec(text || '')?.[1] || '';
+  const kurz = (t, n) => t.replace(/[<>`]/g, '').slice(0, n).trim();
+  const ordner = feld('ordner');
+  return {
+    name: kurz(feld('name'), 40) || 'Oma',
+    er: feld('pronomen').toLowerCase() === 'er',
+    helfer: kurz(feld('helfer'), 40),
+    ueber: kurz(feld('ueber'), 300),
+    ordner: ORDNER_GUELTIG.test(ordner) ? ordner : 'handy',
+  };
+}
+
+/** Inhalt der Datei, so wie die App sie schreibt. */
+export function personText(p) {
+  const zeile = (t) => t.replace(/[\r\n]+/g, ' ').trim();
+  return `# Für wen ist das Handy? Liest die Familien-App (Einstellungen → „Für wen ist das Handy?“).
+# pronomen: sie oder er. helfer: wer sich um das Handy kümmert. ueber: kurz zur Person, für den Assistenten (freiwillig).
+name: ${zeile(p.name)}
+pronomen: ${p.er ? 'er' : 'sie'}
+helfer: ${zeile(p.helfer || '')}
+ueber: ${zeile(p.ueber || '')}
+${p.ordner && p.ordner !== 'handy' ? `ordner: ${p.ordner}\n` : ''}`;
+}
+
+/** Wörter für die Texte der App: P.gen = „Uromas“, P.sie/P.ihr … passend zu „sie“ oder „er“, P.helfer… für „Jannek“. */
+export function person(p = personLesen('')) {
+  const name = p.name || 'Oma', er = !!p.er, h = (p.helfer || '').trim();
+  const gross = (t) => t[0].toUpperCase() + t.slice(1);
+  const w = er ? { sie: 'er', ihn: 'ihn', ihm: 'ihm', ihr: 'sein', ihre: 'seine', ihren: 'seinen', ihrem: 'seinem', ihrer: 'seiner' }
+    : { sie: 'sie', ihn: 'sie', ihm: 'ihr', ihr: 'ihr', ihre: 'ihre', ihren: 'ihren', ihrem: 'ihrem', ihrer: 'ihrer' };
+  return {
+    ...p, name, er, ...w, Sie: gross(w.sie), Ihr: gross(w.ihr), Ihre: gross(w.ihre),
+    gen: /(s|ß|x|z|ce)$/i.test(name) ? `${name}’` : `${name}s`,
+    helfer: h,
+    helferNom: h || 'wer das Handy eingerichtet hat',
+    helferDat: h || 'der Person, die das Handy eingerichtet hat',
+    helferAkk: h || 'die Person, die das Handy eingerichtet hat',
+  };
 }

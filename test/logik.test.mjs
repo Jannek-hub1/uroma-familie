@@ -175,3 +175,28 @@ test('Kontakte: Google-Zugang aus dem Logbuch-Repository', () => {
   assert.deepEqual(L.googleEinstellungLesen('# Kommentar\nclient_id: 123-abc.apps.googleusercontent.com\nkonto: Uroma@Example.org\n'), { clientId: '123-abc.apps.googleusercontent.com', konto: 'uroma@example.org' });
   assert.deepEqual(L.googleEinstellungLesen('client_id: irgendwas\n'), { clientId: '', konto: '' });
 });
+
+test('Person: Datei lesen und schreiben, Wörter für sie und er', () => {
+  const p = L.personLesen('# Kommentar\nname: Oma Inge\npronomen: sie\nhelfer: Max\nueber: 91 Jahre <b>\n');
+  assert.deepEqual(p, { name: 'Oma Inge', er: false, helfer: 'Max', ueber: '91 Jahre b', ordner: 'handy' });
+  assert.deepEqual(L.personLesen(L.personText(p)), p);
+  assert.deepEqual(L.personLesen(L.personText({ ...p, name: 'Opa\nKlaus', er: true, ordner: 'opa' })), { ...p, name: 'Opa Klaus', er: true, ordner: 'opa' });
+  assert.deepEqual(L.personLesen(''), { name: 'Oma', er: false, helfer: '', ueber: '', ordner: 'handy' });
+  assert.equal(L.personLesen('ordner: ../x').ordner, 'handy');
+  const sie = L.person(p), er = L.person({ name: 'Opa Klaus', er: true });
+  assert.deepEqual([sie.gen, sie.sie, sie.ihm, sie.ihrem, sie.helferNom], ['Oma Inges', 'sie', 'ihr', 'ihrem', 'Max']);
+  assert.deepEqual([er.gen, er.sie, er.ihn, er.ihm, er.ihrem, er.Ihr], ['Opa Klaus’', 'er', 'ihn', 'ihm', 'seinem', 'Sein']);
+  assert.equal(L.person({ name: 'Uroma' }).gen, 'Uromas');
+  assert.ok(er.helferDat.startsWith('der Person'));
+});
+
+test('Hilfe und Ampel passen sich an die Person an', async () => {
+  const { themen } = await import('../hilfe.js');
+  const er = L.person({ name: 'Opa Klaus', er: true, helfer: 'Lena' });
+  const text = JSON.stringify(themen(er));
+  assert.ok(text.includes('Opa Klaus geht nicht ans Telefon') && text.includes('neuen von Lena') && text.includes('bei ihm ist'));
+  assert.ok(!/\b(Uroma|Jannek|ihrem|ihrer)\b/.test(text), text.match(/\b(Uroma|Jannek|ihrem|ihrer)\b/)?.[0]);
+  const z = { klingelton: { stumm: true } };
+  const a = L.auffaelligkeiten({ z, kontakt: null, jetzt: 0, heute: null, meldungen: [], P: er });
+  assert.equal(a[0].text, 'Anrufe überhört er dann vielleicht.');
+});

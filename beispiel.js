@@ -1,5 +1,5 @@
 // Erfundene Daten zum Anschauen ohne Schlüssel. Keine echten Namen, keine echten Ereignisse.
-import { berlin, datumText, uhr, befehlAnhaengen, kontaktAusGoogle, kontaktFuerGoogle, wunschLesen, wunschName, wunschStatus, wunschText, TAG } from './logik.js';
+import { berlin, datumText, uhr, befehlAnhaengen, kontaktAusGoogle, kontaktFuerGoogle, personLesen, wunschLesen, wunschName, wunschStatus, wunschText, TAG } from './logik.js';
 
 const PERSONEN = ['Erika', 'Max', 'Sabine', 'Thomas'];
 
@@ -57,6 +57,8 @@ export class Beispiel {
   constructor() {
     this.befehle = '1 status   # gestern 19:55\n';
     this.repo = 'Beispieldaten';
+    this.ordner = 'handy';
+    this.personDaten = { name: 'Oma Inge', er: false, helfer: 'Max', ueber: '', ordner: 'handy' };
     const j = berlin();
     this.zettel = new Map([
       [wunschName(j - TAG, 'a'), wunschText({ art: 'Wunsch', von: 'Sabine', text: 'Kann man sehen, wann sie das letzte Mal Radio gehört hat?', zeit: j - TAG })],
@@ -75,6 +77,8 @@ export class Beispiel {
   async wunschSchicken(w) { const zeit = berlin(); this.zettel.set(wunschName(zeit, 'n' + this.zettel.size), wunschText({ ...w, zeit })); }
   async wunschErledigt(name, erledigt) { this.zettel.set(name, wunschStatus(this.zettel.get(name), !erledigt)); }
   async wissen() { return ''; }
+  async person() { return this.personDaten; }
+  async personSpeichern(text) { this.personDaten = personLesen(text); }
   async googleEinstellung() { return { clientId: 'beispiel', konto: '', beispiel: new KontakteBeispiel() }; }
   async neuesteVersion() { return { nr: '24', zeit: berlin() - 3 * TAG, text: '' }; }
   async befehlsdatei() { return { inhalt: this.befehle }; }

@@ -1,13 +1,16 @@
 // Familien-App fürs Uroma-Handy: Oberfläche. Auswertung steht in logik.js, GitHub in github.js.
+// Für jede Familie dieselbe App: Verzeichnis und Schlüssel trägt jedes Gerät selbst ein, Name und „sie“/„er“ der
+// Person kommen aus familie/einstellungen.txt in deren Logbuch-Verzeichnis (P, siehe person() in logik.js).
 import * as L from './logik.js';
-import { GitHub, TESTBETRIEB, KI_API } from './github.js';
+import { GitHub, TESTBETRIEB, KI_API, verzeichnisseFinden } from './github.js';
 import { Beispiel } from './beispiel.js';
 import { kurve, saeulen, zeitband } from './diagramm.js';
-import { THEMEN } from './hilfe.js';
+import { themen } from './hilfe.js';
 import { Gespraech, MODELLE, schluesselPruefen as kiPruefen, standText } from './assistent.js';
 import * as G from './google.js';
 
-const REPO = 'Jannek-hub1/uroma-handy-logbuch';
+/** Janneks Verzeichnis: Geräte, die schon vor der Umstellung eingerichtet waren, haben dort ihren Schlüssel. */
+const REPO_URSPRUNG = 'Jannek-hub1/uroma-handy-logbuch';
 const TAGE_VERLAUF = 7;
 const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const ALS_APP = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -15,9 +18,20 @@ const ALS_APP = matchMedia('(display-mode: standalone)').matches || navigator.st
 // --- Einstellungen: bleiben nur auf diesem Gerät ------------------------------
 
 const ORT = 'uroma-familie';
-const einst = { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', kiSchluessel: '', kiModell: 'gruendlich', name: '', beispiel: false };
+const LEER = { schluessel: '', repo: '', person: null, nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', kiSchluessel: '', kiModell: 'gruendlich', name: '', beispiel: false };
+const einst = { ...LEER };
 try { Object.assign(einst, JSON.parse(localStorage.getItem(ORT) || '{}')); } catch { /* kaputt = leer */ }
 const merken = () => localStorage.setItem(ORT, JSON.stringify(einst));
+if (einst.schluessel && !einst.repo) { einst.repo = REPO_URSPRUNG; merken(); }
+/** Test am Mac: ?test&neu zeigt die Einrichtung wie auf einem neuen Gerät. */
+const TEST_NEU = TESTBETRIEB && new URLSearchParams(location.search).has('neu');
+
+/** Wörter für die Person (Name, sie/er, wer sich kümmert). Gemerkt, damit beim Öffnen gleich der richtige Name dasteht. */
+let P = L.person(einst.person || undefined);
+function personSetzen(p) {
+  P = L.person(p || undefined);
+  if (!einst.beispiel) { einst.person = p; merken(); }
+}
 
 // --- Bausteine (Text immer als Text, nie als HTML) ------------------------------
 
@@ -67,6 +81,7 @@ function bild(name, klasse = 'bild') {
   return svg;
 }
 
+const gross = (t) => t[0].toUpperCase() + t.slice(1);
 const karte = (titel, ...inhalt) => h('section', { klasse: 'karte' }, titel && h('h2', {}, titel), ...inhalt);
 
 const hinweisFeld = document.getElementById('hinweis');
@@ -100,7 +115,7 @@ function formatiert(text) {
 // --- Daten --------------------------------------------------------------------
 
 let quelle = null;
-const leer = () => ({ tage: [], inhalt: new Map(), kontakt: null, meldungen: null, version: null, befehle: null, wuensche: null, fehler: null, geladen: null, laedt: false });
+const leer = () => ({ person: undefined, tage: [], inhalt: new Map(), kontakt: null, meldungen: null, version: null, befehle: null, wuensche: null, fehler: null, geladen: null, laedt: false });
 let daten = leer();
 let gespraech = null;  // Claude-Gespräch, nur im Arbeitsspeicher
 const chat = [];       // was im Fenster steht: {wer: 'ich'|'ki'|'fehler', text, quellen}
@@ -109,7 +124,11 @@ function verbinden() {
   daten = leer();
   gespraech = null; chat.length = 0;
   kt = ktLeer();
-  quelle = einst.beispiel ? new Beispiel() : einst.schluessel || TESTBETRIEB ? new GitHub(einst.schluessel || 'test', REPO) : null;
+  const ordner = einst.person?.ordner || 'handy';
+  if (einst.beispiel) { quelle = new Beispiel(); P = L.person(quelle.personDaten); return; }
+  P = L.person(einst.person || undefined);
+  quelle = einst.schluessel && einst.repo ? new GitHub(einst.schluessel, einst.repo, ordner)
+    : TESTBETRIEB && !TEST_NEU ? new GitHub('test', einst.repo || REPO_URSPRUNG, ordner) : null;
 }
 
 const alleEintraege = () => daten.tage.slice(0, TAGE_VERLAUF).reverse().flatMap((t) => daten.inhalt.get(t.datum) || []);
@@ -123,6 +142,12 @@ async function laden() {
   // Nebensachen dürfen fehlschlagen (z. B. Schlüssel ohne Recht auf Issues) – dann fehlt nur diese Karte.
   const still = (p, setze) => p.then(setze).catch(() => {});
   try {
+    // Zuerst: Für wen ist das Handy? (Name in den Texten, Ordner des Logbuchs)
+    const person = await q.person().catch(() => undefined);
+    if (person !== undefined) {
+      d.person = person;
+      if (person) { personSetzen(person); q.ordner = person.ordner; }
+    }
     const [tage, kontakt] = await Promise.all([q.tage(), q.letzterKontakt()]);
     d.kontakt = kontakt;
     const jetzige = async (t) => { d.inhalt.set(t.datum, await tagHolen(q, t)); };
@@ -139,6 +164,8 @@ async function laden() {
     ]);
   } catch (e) {
     d.fehler = e;
+    // Noch kein Logbuch (neues Handy): Wünsche und Befehle gibt es trotzdem
+    if (e.leer) await Promise.all([still(q.wuensche(), (w) => { d.wuensche = w; }), still(q.befehlsdatei(), (b) => { d.befehle = L.befehleLesen(b.inhalt); })]);
   }
   d.laedt = false;
   if (d === daten) { ladeAnzeige(); zeichnen(); }
@@ -196,27 +223,34 @@ function zeichnen() {
 function fehlerKarte() {
   const f = daten.fehler;
   if (!f) return null;
-  return h('section', { klasse: 'karte meldung rot' }, bild('achtung'), h('div', {}, h('strong', {}, f.code ? 'Das hat nicht geklappt' : 'Offline'), h('p', {}, f.message),
-    (f.code === 401 || f.code === 404) && h('button', { klasse: 'textknopf', klick: () => gehe('einstellungen') }, 'Schlüssel prüfen')));
+  return h('section', { klasse: 'karte meldung rot' }, bild('achtung'), h('div', {}, h('strong', {}, f.leer ? 'Noch kein Logbuch' : f.code ? 'Das hat nicht geklappt' : 'Offline'), h('p', {}, f.message),
+    (f.code === 401 || (f.code === 404 && !f.leer)) && h('button', { klasse: 'textknopf', klick: () => gehe('einstellungen') }, 'Schlüssel prüfen')));
 }
 
 // --- Übersicht ---
 
 function uebersicht() {
-  const titel = kopf('Uroma-Handy', daten.kontakt ? `Zuletzt gemeldet ${L.vor(L.berlin() - daten.kontakt)}` : daten.laedt ? 'Wird geladen …' : null);
-  if (!daten.tage.length) return [titel, fehlerKarte() || platzhalter()];
+  const titel = kopf(`${P.gen} Handy`, daten.kontakt ? `Zuletzt gemeldet ${L.vor(L.berlin() - daten.kontakt)}` : daten.laedt ? 'Wird geladen …' : null);
+  const fragen = daten.person === null ? karte('Für wen ist das Handy?', h('p', {}, 'Trag einmal ein, wie die Person heißt. Dann steht ihr Name überall in der App.'),
+    h('button', { klasse: 'knopf', klick: () => gehe('einstellungen') }, bild('person'), 'Jetzt eintragen')) : null;
+  const offeneWuensche = (daten.wuensche || []).filter((w) => w.offen).length;
+  // Auch ohne Logbuch da: Hilfe, Wünsche und Kontakte gehen trotzdem
+  const wege = h('div', { klasse: 'wege' },
+    h('button', { klick: () => { hilfeOffen = null; gehe('hilfe'); } }, bild('ring'), h('span', {}, 'Was tun, wenn\u00a0…?')),
+    h('button', { klick: () => gehe('wuensche') }, bild('stift'), h('span', {}, 'Wünsche, Probleme', offeneWuensche ? h('small', {}, `${offeneWuensche} offen`) : null)),
+    h('button', { klick: () => gehe('kontakte') }, bild('person'), h('span', {}, `${P.gen} Kontakte`, h('small', {}, 'ändern und neu anlegen'))));
+  if (!daten.tage.length) return [titel, fehlerKarte() || platzhalter(), fragen, daten.fehler?.leer ? wege : null];
   const jetzt = L.berlin(), z = L.zustand(alleEintraege());
   const heutigeEintraege = daten.inhalt.get(L.datumText(jetzt)) || [];
   const heute = L.tagesWerte(heutigeEintraege);
   const offen = daten.meldungen?.offen || [];
-  const probleme = L.auffaelligkeiten({ z, kontakt: daten.kontakt, jetzt, heute, meldungen: offen });
+  const probleme = L.auffaelligkeiten({ z, kontakt: daten.kontakt, jetzt, heute, meldungen: offen, P });
   const rot = probleme.some((p) => p.stufe === 'rot');
   const ampel = h('section', { klasse: `karte ampel ${rot ? 'rot' : probleme.length ? 'gelb' : 'gruen'}` },
     h('div', { klasse: 'ampel-kopf' }, bild(probleme.length ? 'achtung' : 'haken'),
       h('strong', {}, rot ? 'Bitte kümmern' : probleme.length ? 'Kleinigkeiten' : 'Alles in Ordnung')),
     probleme.length ? h('ul', {}, probleme.map((p) => h('li', { klasse: p.stufe }, h('strong', {}, p.titel), h('span', {}, p.text),
       p.hilfe && h('button', { klasse: 'textknopf', klick: () => { hilfeOffen = p.hilfe; gehe('hilfe'); } }, 'Was tun?')))) : null);
-  const offeneWuensche = (daten.wuensche || []).filter((w) => w.offen).length;
 
   const feld = (symbol, name, wert, unter) => h('div', { klasse: 'feld' }, h('div', { klasse: 'feld-name' }, bild(symbol), name), h('div', { klasse: 'feld-wert' }, wert), unter && h('div', { klasse: 'leise' }, unter));
   const anrufe = heute.eingehend + heute.ausgehend;
@@ -230,12 +264,9 @@ function uebersicht() {
     feld('fern', 'RustDesk', !z.rustdesk ? '–' : z.rustdesk.ausnahme && z.rustdesk.dienst ? 'bereit' : 'Problem', z.rustdesk ? `Stand ${L.uhr(z.rustdesk.zeit)} Uhr` : null));
 
   const letzte = alleEintraege().filter((e) => e.zeit > jetzt - L.TAG && L.istWichtig(e)).slice(-5).reverse();
-  return [titel, fehlerKarte(), ampel,
+  return [titel, fehlerKarte(), fragen, ampel,
     h('button', { klasse: 'fragefeld', klick: () => assistentOeffnen() }, bild('frage'), 'Frag etwas zum Handy …'),
-    h('div', { klasse: 'wege' },
-      h('button', { klick: () => { hilfeOffen = null; gehe('hilfe'); } }, bild('ring'), h('span', {}, 'Was tun, wenn\u00a0…?')),
-      h('button', { klick: () => gehe('wuensche') }, bild('stift'), h('span', {}, 'Wünsche, Probleme', offeneWuensche ? h('small', {}, `${offeneWuensche} offen`) : null)),
-      h('button', { klick: () => gehe('kontakte') }, bild('person'), h('span', {}, 'Uromas Kontakte', h('small', {}, 'ändern und neu anlegen')))),
+    wege,
     felder,
     letzte.length ? karte('Zuletzt passiert', h('ul', { klasse: 'zeilen' }, letzte.map(zeile)), h('button', { klasse: 'textknopf', klick: () => gehe('logbuch') }, 'Zum Logbuch')) : null,
     offen.length ? karte('Offene Meldungen', offen.map(aufklapp)) : null,
@@ -336,14 +367,14 @@ function fernwartung() {
   return [kopf('Fernwartung'), fehlerKarte(),
     karte('Schnell aufs Handy',
       einst.nummer && einst.weckCode ? h('a', { klasse: 'knopf', href: sms(einst.weckCode) }, bild('nachricht'), 'Weck-SMS schreiben')
-        : fehlt('Für die Weck-SMS fehlen Uromas Nummer und der Weck-Code.'),
+        : fehlt(`Für die Weck-SMS fehlen ${P.gen} Nummer und der Weck-Code.`),
       einst.rustdeskId ? h('a', { klasse: 'knopf zweit', href: `rustdesk://${einst.rustdeskId.replace(/\D/g, '')}` }, bild('fern'), 'RustDesk öffnen') : fehlt('Für den RustDesk-Knopf fehlt die RustDesk-ID.'),
       h('p', { klasse: 'leise' }, 'Ist RustDesk „offline“, schläft das Handy. Die Weck-SMS schaltet den Bildschirm ein, nach etwa 20 Sekunden ist es erreichbar.')),
     karte('Befehle',
       h('div', { klasse: 'wahl', role: 'group', 'aria-label': 'Weg' }, [['netz', 'Über Internet'], ['sms', 'Per SMS']].map(([id, n]) => h('button', { 'aria-pressed': String(weg === id), klick: () => { weg = id; zeichnen(); } }, n))),
       h('p', { klasse: 'leise' }, perSms ? 'Wirkt sofort. Es öffnet sich eine fertige SMS, du tippst nur noch auf Senden. Die Antwort kommt als SMS.'
         : 'Das Handy schaut alle 15 Minuten nach, im Tiefschlaf kann es eine Stunde dauern.'),
-      perSms && !smsGeht ? fehlt('Dafür fehlen Uromas Nummer und der Befehls-Code.') : h('ul', { klasse: 'befehle' }, befehle)),
+      perSms && !smsGeht ? fehlt(`Dafür fehlen ${P.gen} Nummer und der Befehls-Code.`) : h('ul', { klasse: 'befehle' }, befehle)),
     letzte.length ? karte('Zuletzt über Internet geschickt', h('ul', { klasse: 'auftraege' }, letzte)) : null];
 }
 
@@ -396,7 +427,7 @@ function verlauf() {
       marken: tage.slice(-3).map((d) => ({ x: Date.parse(d + 'T00:00:00Z'), text: L.tagName(d, jetzt) })),
       beschreibung: 'Empfangsstärke der letzten 3 Tage, 0 bis 4 Balken', kopf: ['Zeit', 'Empfang'], zeile: (p) => p.text.split(/: (?=\d von)/),
       ruhe: `Jetzt ${empfang.at(-1).y} von 4 Balken${empfang.at(-1).mehr ? ` (${empfang.at(-1).mehr})` : ''}, schwächster Wert ${Math.min(...empfang.map((p) => p.y))}`,
-    }) : h('p', { klasse: 'leer' }, 'Wie stark der Empfang ist, schreibt das Handy erst mit der nächsten Version der Uroma-App mit. Ausfälle stehen schon jetzt darunter.')),
+    }) : h('p', { klasse: 'leer' }, 'Wie stark der Empfang ist, schreibt das Handy erst ab Version 26 der App mit. Ausfälle stehen schon jetzt darunter.')),
     bandKarte('Telefonnetz, letzte 7 Tage', band.funk, FUNK, tage, jetzt),
     bandKarte('Mobile Daten, letzte 7 Tage', band.netz, NETZ, tage, jetzt),
     karte('Display an in Minuten, letzte 7 Tage', saeulen({
@@ -419,8 +450,8 @@ const wohin = (ziel, name, symbol) => h('button', { klasse: 'knopf zweit', klick
 const oderEintragen = (da, href, name, symbol, fehlt) => (da ? h('a', { klasse: 'knopf zweit', href }, bild(symbol), name)
   : h('p', { klasse: 'leise' }, `${fehlt} `, h('button', { klasse: 'textknopf', klick: () => gehe('einstellungen') }, 'Eintragen')));
 const HILFE_KNOEPFE = {
-  anrufen: () => oderEintragen(einst.nummer, `tel:${einst.nummer.replace(/[^\d+]/g, '')}`, 'Uroma anrufen', 'telefon', 'Zum Anrufen fehlt hier Uromas Nummer.'),
-  wecken: () => oderEintragen(einst.nummer && einst.weckCode, L.smsLink(einst.nummer, `Fernwartung ${einst.weckCode}`, IPHONE), 'Weck-SMS schreiben', 'nachricht', 'Für die Weck-SMS fehlen Uromas Nummer und der Weck-Code.'),
+  anrufen: () => oderEintragen(einst.nummer, `tel:${einst.nummer.replace(/[^\d+]/g, '')}`, `${P.name} anrufen`, 'telefon', `Zum Anrufen fehlt hier ${P.gen} Nummer.`),
+  wecken: () => oderEintragen(einst.nummer && einst.weckCode, L.smsLink(einst.nummer, `Fernwartung ${einst.weckCode}`, IPHONE), 'Weck-SMS schreiben', 'nachricht', `Für die Weck-SMS fehlen ${P.gen} Nummer und der Weck-Code.`),
   rustdesk: () => oderEintragen(einst.rustdeskId, `rustdesk://${einst.rustdeskId.replace(/\D/g, '')}`, 'RustDesk öffnen', 'fern', 'Für RustDesk fehlt die RustDesk-ID.'),
   fern: () => wohin('fern', 'Zur Fernwartung', 'funk'),
   logbuch: () => wohin('logbuch', 'Zum Logbuch', 'liste'),
@@ -445,7 +476,7 @@ function hilfeStand() {
 function hilfe() {
   const stand = hilfeStand();
   return h('div', { klasse: 'hilfe' }, kopf('Was tun, wenn …?'),
-    h('section', { klasse: 'karte' }, THEMEN.map((t) => h('details', { klasse: 'aufklapp', open: t.id === hilfeOffen, beiToggle: (ev) => { if (ev.target.open) hilfeOffen = t.id; else if (hilfeOffen === t.id) hilfeOffen = null; } },
+    h('section', { klasse: 'karte' }, themen(P).map((t) => h('details', { klasse: 'aufklapp', open: t.id === hilfeOffen, beiToggle: (ev) => { if (ev.target.open) hilfeOffen = t.id; else if (hilfeOffen === t.id) hilfeOffen = null; } },
       h('summary', {}, h('span', {}, t.titel), bild('rechts')),
       h('div', { klasse: 'thema' },
         stand[t.jetzt] && h('p', { klasse: 'stand' }, h('strong', {}, 'Gerade: '), stand[t.jetzt]),
@@ -453,7 +484,7 @@ function hilfe() {
         h('ol', {}, t.schritte.map((x) => h('li', {}, x))),
         t.wichtig && h('p', { klasse: 'merke' }, t.wichtig),
         t.knoepfe.map((k) => HILFE_KNOEPFE[k]()))))),
-    karte('Nichts davon passt?', h('p', {}, 'Schreib es auf. Jannek sieht es hier in der App und kümmert sich darum.'),
+    karte('Nichts davon passt?', h('p', {}, `Schreib es auf. ${gross(P.helferNom)} sieht es hier in der App und kümmert sich darum.`),
       wohin('wuensche', 'Problem melden', 'stift')));
 }
 
@@ -489,7 +520,7 @@ function wuensche() {
     if (!einst.name.trim()) { hinweis('Bitte deinen Namen eintragen.'); return; }
     wuenscheNeu((q) => q.wunschSchicken({ art: entwurf.art, von: einst.name, text: entwurf.text }), () => { entwurf.text = ''; hinweis('Danke, ist gespeichert.'); });
   } }, art, feld, name, h('button', { klasse: 'knopf', type: 'submit', disabled: wunschLaeuft }, wunschLaeuft ? 'Speichert …' : 'Abschicken'),
-    h('p', { klasse: 'leise' }, 'Alle mit dieser App können das lesen. Schreib keine Codes oder Passwörter hinein. Wenn es eilt, ruf Jannek an, hier schaut niemand sofort nach.'));
+    h('p', { klasse: 'leise' }, `Alle mit dieser App können das lesen. Schreib keine Codes oder Passwörter hinein. Wenn es eilt, ruf ${P.helferAkk} an, hier schaut niemand sofort nach.`));
   const alle = daten.wuensche;
   const eintrag = (w) => h('li', { klasse: 'wunsch' },
     h('div', { klasse: 'wunsch-kopf' }, h('strong', {}, w.art), h('span', { klasse: `marke ${w.offen ? 'offen' : ''}` }, w.offen ? 'offen' : 'erledigt')),
@@ -530,7 +561,7 @@ async function kontakteLaden() {
       // Wer in Safari mit dem eigenen Google-Konto angemeldet ist, soll nicht aus Versehen die eigenen Kontakte ändern.
       if (k.einstellung.konto && konto !== k.einstellung.konto) {
         G.abmelden(); k.falschesKonto = true; k.liste = null;
-        throw new Error(`Angemeldet war ${konto}. Das ist nicht Uromas Google-Konto, deshalb wird nichts gezeigt. Bitte mit Uromas Konto anmelden.`);
+        throw new Error(`Angemeldet war ${konto}. Das ist nicht ${P.gen} Google-Konto, deshalb wird nichts gezeigt. Bitte mit ${P.gen} Konto anmelden.`);
       }
       k.konto = konto; k.falschesKonto = false;
       k.liste = sortieren(await d.kontakte());
@@ -548,20 +579,20 @@ function kontakteAnmelden() {
 const ktFehler = () => kt.fehler && h('section', { klasse: 'karte meldung rot' }, bild('achtung'), h('div', {}, h('strong', {}, kt.fehler.code === 0 ? 'Offline' : 'Das hat nicht geklappt'), h('p', {}, kt.fehler.message)));
 
 const anmeldeKarte = (text) => karte('Anmelden', h('p', {}, text),
-  h('button', { klasse: 'knopf', klick: kontakteAnmelden }, bild('person'), 'Mit Uromas Google-Konto anmelden'),
+  h('button', { klasse: 'knopf', klick: kontakteAnmelden }, bild('person'), `Mit ${P.gen} Google-Konto anmelden`),
   h('p', { klasse: 'leise' }, 'Das Passwort gibst du nur bei Google ein, diese App sieht es nicht. Die Anmeldung gilt hier eine Stunde.'));
 
 function kontakte() {
   const e = kt.einstellung, d = kontakteDienst();
-  const titel = kopf('Uromas Kontakte', kt.konto && d ? kt.konto : 'in ihrem Google-Konto');
+  const titel = kopf(`${P.gen} Kontakte`, kt.konto && d ? kt.konto : `in ${P.ihrem} Google-Konto`);
   if (e === undefined) return [titel, ktFehler() || platzhalter()];
-  if (!e.clientId) return [titel, karte('Noch nicht eingerichtet', h('p', {}, 'Dafür muss Jannek einmal einen Zugang bei Google anlegen. Bis dahin geht es auf contacts.google.com mit Uromas Google-Konto.'))];
-  if (!d) return [titel, ktFehler(), anmeldeKarte('Melde dich mit Uromas Google-Konto an. Dann kannst du ihre Kontakte ändern und neue anlegen. Ihr Handy übernimmt das von selbst.')];
+  if (!e.clientId) return [titel, karte('Noch nicht eingerichtet', h('p', {}, `Dafür muss ${P.helferNom} einmal einen Zugang bei Google anlegen (README der Familien-App). Bis dahin geht es auf contacts.google.com mit ${P.gen} Google-Konto.`))];
+  if (!d) return [titel, ktFehler(), anmeldeKarte(`Melde dich mit ${P.gen} Google-Konto an. Dann kannst du ${P.ihre} Kontakte ändern und neue anlegen. ${P.Ihr} Handy übernimmt das von selbst.`)];
   if (!kt.liste) return [titel, ktFehler() || platzhalter()];
   const zeilen = () => {
     const treffer = L.kontakteSuchen(kt.liste, kt.suche);
     return treffer.length ? treffer.map((k) => h('li', {}, h('button', { klasse: 'befehl', klick: () => kontaktOeffnen(k) },
-      h('span', {}, h('strong', {}, k.name || 'Ohne Namen'), h('span', { klasse: 'leise' }, k.nummern.map((n) => n.wert).join(' · ') || 'Keine Nummer, steht nicht auf ihrem Handy'),
+      h('span', {}, h('strong', {}, k.name || 'Ohne Namen'), h('span', { klasse: 'leise' }, k.nummern.map((n) => n.wert).join(' · ') || `Keine Nummer, steht nicht auf ${P.ihrem} Handy`),
         k.nummern.some((n) => { const r = L.nummerPruefen(n.wert); return r.fehler || r.hinweis; }) && h('span', { klasse: 'warnung' }, 'Nummer bitte prüfen, so klappt das Anrufen vielleicht nicht')), bild('rechts'))))
       : [h('li', { klasse: 'leer' }, 'Nichts gefunden.')];
   };
@@ -571,7 +602,7 @@ function kontakte() {
   return h('div', { klasse: 'kontakte' }, titel, ktFehler(),
     h('button', { klasse: 'knopf', klick: () => kontaktOeffnen(null) }, bild('plus'), 'Neuer Kontakt'),
     karte(`${kt.liste.length} Kontakte`, suche, liste),
-    h('p', { klasse: 'leise fuss' }, 'Änderungen sind meist nach ein paar Minuten auf Uromas Handy. Löschen geht hier nicht, nur auf contacts.google.com.'));
+    h('p', { klasse: 'leise fuss' }, `Änderungen sind meist nach ein paar Minuten auf ${P.gen} Handy. Löschen geht hier nicht, nur auf contacts.google.com.`));
 }
 
 function kontaktOeffnen(k) {
@@ -587,7 +618,7 @@ function kontaktSeite() {
   if (!e) { seite = 'kontakte'; return kontakte(); }
   const d = kontakteDienst();
   const vorschau = h('p', { klasse: 'leise vorschau' });
-  const zeigeName = () => { vorschau.textContent = `Auf Uromas Handy steht: ${L.kontaktName(e) || '…'}`; };
+  const zeigeName = () => { vorschau.textContent = `Auf ${P.gen} Handy steht: ${L.kontaktName(e) || '…'}`; };
   zeigeName();
   const name = (titel, feld, ac) => eingabe(titel, e[feld], { type: 'text', autocomplete: ac, autocapitalize: 'words', autocorrect: 'off', maxlength: '60', beiInput: (ev) => { e[feld] = ev.target.value; zeigeName(); } });
   const nummern = h('div', { klasse: 'nummern' });
@@ -629,7 +660,7 @@ async function kontaktSpeichern() {
     const neu = r.kontakt.id ? await d.aendern(r.kontakt) : await d.anlegen(r.kontakt);
     k.liste = sortieren([...(k.liste || []).filter((x) => x.id !== neu.id), neu]);
     k.entwurf = null; k.speichert = false;
-    hinweis([r.kontakt.id ? 'Gespeichert.' : 'Angelegt.', ...r.hinweise, 'Auf Uromas Handy ist es in ein paar Minuten da.'].join(' '));
+    hinweis([r.kontakt.id ? 'Gespeichert.' : 'Angelegt.', ...r.hinweise, `Auf ${P.gen} Handy ist es in ein paar Minuten da.`].join(' '));
     if (k === kt) gehe('kontakte');
   } catch (e) {
     k.speichert = false; hinweis(e.message);
@@ -643,23 +674,82 @@ async function kontaktSpeichern() {
 
 const eingabe = (name, wert, attr, hilfe) => h('label', { klasse: 'eingabe' }, h('span', {}, name), h('input', { value: wert, autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', ...attr }), hilfe && h('span', { klasse: 'leise' }, hilfe));
 
-async function schluesselPruefen(feld, knopf) {
-  const wert = feld.value.trim();
+let zugangWahl = null; // mehrere Verzeichnisse zum Schlüssel: hier zur Auswahl
+
+/**
+ * Prüft den Schlüssel und sucht das Verzeichnis dazu selbst. Sieht der Schlüssel mehrere, darf man wählen;
+ * findet die App keins, kann man den Namen eintragen.
+ */
+async function schluesselPruefen(form, knopf) {
+  const wert = form.querySelector('[name=schluessel]').value.trim();
+  let repo = (form.querySelector('[name=repo]')?.value || '').trim().replace(/^https:\/\/github\.com\//, '').replace(/\/+$/, '');
   if (!wert) { hinweis('Bitte zuerst den Schlüssel einfügen.'); return; }
+  const fertig = () => { knopf.disabled = false; knopf.textContent = 'Prüfen und speichern'; };
   knopf.disabled = true; knopf.textContent = 'Prüfe …';
   try {
-    await new GitHub(wert, REPO).tage();
-    einst.schluessel = wert; einst.beispiel = false; merken(); verbinden();
+    if (!repo) {
+      // Ein ungültiger Schlüssel soll das auch so sagen, sonst ist „nichts gefunden“ kein Fehler
+      const liste = await verzeichnisseFinden(wert).catch((e) => { if (e.code === 401 || e.code === 0) throw e; return []; });
+      if (liste.length === 1) repo = liste[0];
+      else if (liste.length > 1) {
+        zugangWahl = { schluessel: wert, liste };
+        hinweis('Dieser Schlüssel sieht mehrere Verzeichnisse. Bitte das mit dem Logbuch auswählen.');
+        zeichnen(); return;
+      } else if (einst.repo) repo = einst.repo;
+      else { zugangWahl = { schluessel: wert, liste: [] }; hinweis('Zu diesem Schlüssel habe ich kein Verzeichnis gefunden. Bitte den Namen eintragen.'); zeichnen(); return; }
+    }
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Das Verzeichnis sieht so aus: name/verzeichnis, zum Beispiel erika/oma-handy-logbuch.');
+    const probe = new GitHub(wert, repo);
+    const person = await probe.person().catch(() => null);
+    if (person) probe.ordner = person.ordner;
+    await probe.tage().catch((e) => { if (!e.leer) throw e; }); // noch kein Logbuch: geht trotzdem, das Handy lädt später hoch
+    Object.assign(einst, { schluessel: wert, repo, person: person || (repo === einst.repo ? einst.person : null), beispiel: false });
+    zugangWahl = null; merken(); verbinden();
     document.activeElement?.blur();
     hinweis('Schlüssel passt.');
     gehe('uebersicht'); laden();
-  } catch (e) { hinweis(e.message); knopf.disabled = false; knopf.textContent = 'Prüfen und speichern'; }
+  } catch (e) { hinweis(e.message); fertig(); }
 }
 
 function schluesselFormular() {
-  const feld = eingabe('GitHub-Schlüssel', '', { type: 'password', placeholder: einst.schluessel ? 'Gespeichert – neuen hier einfügen' : 'github_pat_…' }, 'Bekommst du von Jannek. Er bleibt nur auf diesem Gerät.');
+  const w = zugangWahl;
+  const feld = eingabe('GitHub-Schlüssel', '', { name: 'schluessel', type: 'password', placeholder: w ? 'Steht schon drin' : einst.schluessel ? 'Gespeichert – neuen hier einfügen' : 'github_pat_…' },
+    `Bekommst du von ${P.helferDat}. Er bleibt nur auf diesem Gerät.`);
+  if (w) feld.querySelector('input').value = w.schluessel;
+  const repo = w?.liste.length
+    ? h('label', { klasse: 'eingabe' }, h('span', {}, 'Verzeichnis'), h('select', { name: 'repo', klasse: 'auswahl' }, w.liste.map((n) => h('option', { value: n }, n))))
+    : w ? eingabe('Verzeichnis', einst.repo, { name: 'repo', type: 'text', placeholder: 'name/oma-handy-logbuch' }, 'Wie es auf GitHub heißt. Auch das bekommst du zusammen mit dem Schlüssel.')
+      : null;
   const knopf = h('button', { klasse: 'knopf', type: 'submit' }, 'Prüfen und speichern');
-  return h('form', { beiSubmit: (ev) => { ev.preventDefault(); schluesselPruefen(feld.querySelector('input'), knopf); } }, feld, knopf);
+  return h('form', { beiSubmit: (ev) => { ev.preventDefault(); schluesselPruefen(ev.currentTarget, knopf); } }, feld, repo, knopf,
+    !w && einst.repo ? h('p', { klasse: 'leise' }, `Verzeichnis: ${einst.repo} `, h('button', { type: 'button', klasse: 'textknopf', klick: () => { zugangWahl = { schluessel: '', liste: [] }; zeichnen(); } }, 'Ändern')) : null);
+}
+
+/** Für wen ist das Handy? Wird im Logbuch-Verzeichnis gespeichert, damit alle aus der Familie denselben Namen sehen. */
+const personEntwurf = { offen: false };
+function personFormular() {
+  const jetzt = daten.person || einst.person || L.personLesen('');
+  const e = personEntwurf.offen ? personEntwurf : Object.assign(personEntwurf, { offen: true, name: daten.person ? jetzt.name : (einst.person?.name || ''), er: jetzt.er, helfer: jetzt.helfer, ueber: jetzt.ueber });
+  const wahl = h('div', { klasse: 'wahl', role: 'group', 'aria-label': 'Pronomen' }, [[false, 'sie'], [true, 'er']].map(([er, t]) => h('button', { type: 'button', 'aria-pressed': String(e.er === er), klick: (ev) => {
+    e.er = er; ev.currentTarget.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget)));
+  } }, t)));
+  const feld = (titel, f, attr, hilfe) => eingabe(titel, e[f], { type: 'text', autocapitalize: 'words', autocorrect: 'off', maxlength: '40', ...attr, beiInput: (ev) => { e[f] = ev.target.value; } }, hilfe);
+  return h('form', { beiSubmit: async (ev) => {
+    ev.preventDefault();
+    if (!e.name.trim()) { hinweis('Bitte den Namen eintragen.'); return; }
+    const neu = { name: e.name.trim(), er: e.er, helfer: e.helfer.trim(), ueber: e.ueber.trim(), ordner: jetzt.ordner };
+    const knopf = ev.currentTarget.querySelector('[type=submit]'); knopf.disabled = true;
+    try {
+      await quelle.personSpeichern(L.personText(neu));
+      daten.person = L.personLesen(L.personText(neu)); personSetzen(daten.person); personEntwurf.offen = false; gespraech = null;
+      document.activeElement?.blur(); hinweis('Gespeichert. Alle aus der Familie sehen das beim nächsten Öffnen.'); zeichnen();
+    } catch (err) { hinweis(err.message); knopf.disabled = false; }
+  } },
+    feld('Wie nennt ihr die Person?', 'name', { placeholder: 'z. B. Oma Inge' }, 'So steht es überall in der App, zum Beispiel „Oma Inges Kontakte“.'),
+    h('div', { klasse: 'eingabe' }, h('span', {}, 'In den Texten'), wahl),
+    feld('Wer kümmert sich um das Handy?', 'helfer', { placeholder: 'z. B. Max' }, 'Darauf verweist die App bei Problemen. Leer lassen geht auch.'),
+    feld('Kurz zur Person (freiwillig)', 'ueber', { autocapitalize: 'sentences', maxlength: '300', placeholder: 'z. B. 91 Jahre, hört schlecht' }, 'Nur für den Assistenten. Alle aus der Familie können das lesen.'),
+    h('button', { klasse: 'knopf', type: 'submit' }, 'Speichern'));
 }
 
 function willkommen() {
@@ -668,7 +758,7 @@ function willkommen() {
     h('h1', {}, 'Uroma-Familie'),
     h('p', {}, 'Sehen, ob es dem Uroma-Handy gut geht, und aus der Ferne helfen.'),
     IPHONE && !ALS_APP ? karte('Zuerst auf den Home-Bildschirm', h('p', {}, 'Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Öffne die App danach von dort und trag den Schlüssel erst dann ein. Safari und die App merken sich Dinge getrennt.')) : null,
-    karte(null, schluesselFormular()),
+    karte(null, h('p', {}, 'Füg den Schlüssel ein, den du bekommen hast. Das Verzeichnis mit dem Logbuch sucht die App dann selbst.'), schluesselFormular()),
     h('button', { klasse: 'textknopf', klick: () => { einst.beispiel = true; merken(); verbinden(); seite = 'uebersicht'; zeichnen(); laden(); } }, 'Erst mit Beispieldaten ansehen'));
 }
 
@@ -678,13 +768,14 @@ function einstellungen() {
     for (const i of ev.target.querySelectorAll('input[name]')) einst[i.name] = i.value.trim();
     merken(); document.activeElement?.blur(); hinweis('Gespeichert.');
   } },
-    eingabe('Uromas Handynummer', einst.nummer, { name: 'nummer', type: 'tel', placeholder: '+49 …' }),
+    eingabe(`${P.gen} Handynummer`, einst.nummer, { name: 'nummer', type: 'tel', placeholder: '+49 …' }),
     eingabe('Weck-Code', einst.weckCode, { name: 'weckCode', type: 'password', inputmode: 'numeric' }),
     eingabe('Befehls-Code', einst.befehlCode, { name: 'befehlCode', type: 'password', inputmode: 'numeric' }, 'Die Codes aus dem Familien-Menü, Sicherheit, „Fernwartung per SMS“.'),
     eingabe('RustDesk-ID', einst.rustdeskId, { name: 'rustdeskId', type: 'text', inputmode: 'numeric' }),
     h('button', { klasse: 'knopf', type: 'submit' }, 'Speichern'));
   return h('div', { klasse: 'einstellungen' }, kopf('Einstellungen'),
     karte('Zugang zum Logbuch', schluesselFormular()),
+    daten.person !== undefined || einst.beispiel ? karte('Für wen ist das Handy?', personFormular()) : null,
     karte('Fernwartung', form),
     karte('Assistent', kiFormular(),
       h('div', { klasse: 'wahl', role: 'group', 'aria-label': 'Modell' }, Object.entries(MODELLE).map(([id, m]) => h('button', { 'aria-pressed': String(einst.kiModell === id), klick: (ev) => {
@@ -697,7 +788,8 @@ function einstellungen() {
         if (!confirm('Schlüssel, Nummer und Codes von diesem Gerät löschen?')) return;
         localStorage.removeItem(ORT);
         G.abmelden(); sessionStorage.clear();
-        Object.assign(einst, { schluessel: '', nummer: '', weckCode: '', befehlCode: '', rustdeskId: '', kiSchluessel: '', kiModell: 'gruendlich', name: '', beispiel: false });
+        Object.assign(einst, LEER);
+        zugangWahl = null; personEntwurf.offen = false;
         entwurf.text = '';
         verbinden(); seite = 'uebersicht'; zeichnen();
       } }, 'Alles von diesem Gerät löschen')));
@@ -727,7 +819,7 @@ function kiFormular(danach) {
   } }, feld, knopf);
 }
 
-const VORSCHLAEGE = ['Wie lief der Tag heute?', 'Wer hat zuletzt angerufen?', 'Hat sie das Handy diese Woche weniger benutzt?', 'RustDesk ist offline, was nun?'];
+const vorschlaege = () => ['Wie lief der Tag heute?', 'Wer hat zuletzt angerufen?', `Hat ${P.sie} das Handy diese Woche weniger benutzt?`, 'RustDesk ist offline, was nun?'];
 const fenster = document.getElementById('assistent');
 let laeuft = null; // AbortController der laufenden Frage
 
@@ -743,7 +835,7 @@ function assistentZeichnen() {
     h('button', { klasse: 'rund', 'aria-label': 'Schließen', klick: () => fenster.close() }, bild('zu')));
   if (!einst.kiSchluessel) {
     fenster.replaceChildren(kopfzeile, h('div', { klasse: 'verlauf-chat' },
-      h('p', {}, 'Stell Fragen in deinen Worten, zum Beispiel „Wann hat sie heute telefoniert?“. Dahinter steckt die KI Claude. Dafür braucht die App einmal einen eigenen Schlüssel von Anthropic.'),
+      h('p', {}, `Stell Fragen in deinen Worten, zum Beispiel „Wann hat ${P.sie} heute telefoniert?“. Dahinter steckt die KI Claude. Dafür braucht die App einmal einen eigenen Schlüssel von Anthropic.`),
       kiFormular(assistentZeichnen), h('p', { klasse: 'leise' }, DATENSCHUTZ)));
     return;
   }
@@ -754,7 +846,7 @@ function assistentZeichnen() {
   const form = h('form', { klasse: 'frage-zeile', beiSubmit: (ev) => { ev.preventDefault(); if (laeuft) laeuft.abort(); else fragen(feld.value); } }, feld,
     h('button', { type: 'submit', klasse: 'senden', 'aria-label': laeuft ? 'Abbrechen' : 'Senden' }, bild(laeuft ? 'zu' : 'hoch')));
   fenster.replaceChildren(kopfzeile, liste, form);
-  if (!chat.length) liste.append(h('div', { klasse: 'vorschlaege' }, VORSCHLAEGE.map((v) => h('button', { klick: () => fragen(v) }, v))), h('p', { klasse: 'leise' }, DATENSCHUTZ));
+  if (!chat.length) liste.append(h('div', { klasse: 'vorschlaege' }, vorschlaege().map((v) => h('button', { klick: () => fragen(v) }, v))), h('p', { klasse: 'leise' }, DATENSCHUTZ));
   for (const c of chat) {
     liste.append(h('div', { klasse: `blase ${c.wer}` }, c.wer === 'ki' ? formatiert(c.text) : c.text,
       c.quellen?.length ? h('p', { klasse: 'leise quellen' }, 'Quellen: ', c.quellen.slice(0, 5).map((q, i) => [i ? ', ' : '', h('a', { href: q.url, target: '_blank', rel: 'noopener noreferrer' }, q.titel)])) : null));
@@ -774,11 +866,11 @@ async function fragen(text) {
   const melde = (t) => { const e = fenster.querySelector('.denkt'); if (e && laeuft === abbruch) e.textContent = `${t} …`; };
   let antwort;
   try {
-    gespraech ??= new Gespraech({ schluessel: einst.kiSchluessel, modell: einst.kiModell, quelle: q, wissen: await q.wissen(), api: KI_API });
+    gespraech ??= new Gespraech({ schluessel: einst.kiSchluessel, modell: einst.kiModell, quelle: q, wissen: await q.wissen(), person: P, api: KI_API });
     const jetzt = L.berlin(), z = L.zustand(alleEintraege()), meldungen = daten.meldungen?.offen || [];
     const heute = L.tagesWerte(daten.inhalt.get(L.datumText(jetzt)) || []);
     const stand = standText({ z, jetzt, kontakt: daten.kontakt, heute, tage: daten.tage, meldungen, version: daten.version,
-      probleme: L.auffaelligkeiten({ z, kontakt: daten.kontakt, jetzt, heute, meldungen }) });
+      probleme: L.auffaelligkeiten({ z, kontakt: daten.kontakt, jetzt, heute, meldungen, P }) });
     antwort = { wer: 'ki', ...await gespraech.frage(text, stand, { melde, abbruch: abbruch.signal }) };
   } catch (e) { antwort = { wer: 'fehler', text: e.message }; }
   if (laeuft === abbruch) laeuft = null;

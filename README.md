@@ -16,9 +16,26 @@ Läuft auf iPhone und Android, wird auf den Home-Bildschirm gelegt. Kein Server,
   übernimmt sie über die Google-Synchronisierung von selbst, die App am Handy lädt das Telefonbuch dann neu.
   Löschen geht nur auf contacts.google.com
 
+## Für andere Familien
+
+Dieselbe App für alle, ohne Umbau: Beim ersten Öffnen fügt man den Schlüssel ein, die App sucht das Verzeichnis
+dazu selbst (`/user/repos`, Namen mit „logbuch“ zuerst). Sieht der Schlüssel mehrere, wählt man aus; findet sie
+keins, trägt man den Namen ein.
+
+- **Wer ist gemeint?** Name, „sie“ oder „er“, wer sich ums Handy kümmert und ein Satz für den Assistenten stehen in
+  `familie/einstellungen.txt` im Logbuch-Verzeichnis (Einstellungen → „Für wen ist das Handy?“). Alle Texte,
+  Hilfe und Assistent richten sich danach (`person()` in `logik.js`, `themen(P)` in `hilfe.js`). Ohne Datei:
+  „Oma“, und die App bittet, sie auszufüllen. Optional `ordner:`, falls das Handy nicht nach `handy/` hochlädt.
+- **Neues Logbuch-Verzeichnis:** aus der Vorlage, die `vorlage.sh` im Logbuch-Repo baut (Prüfung, Workflows,
+  Anleitung, ohne Uromas Daten). Prüfung und Mails nehmen den Namen aus derselben Datei und erwähnen den Besitzer
+  des Verzeichnisses.
+- **Kontakte:** jede Familie braucht ihre eigene Google-Client-ID in `familie/google.txt` (Schritte unten), dazu
+  Ursprung und Weiterleitung auf diese Seite.
+- Alte Geräte ohne gespeichertes Verzeichnis nehmen von selbst `Jannek-hub1/uroma-handy-logbuch`.
+
 ## Wo die Daten herkommen
 
-Die App fragt direkt die GitHub-Schnittstelle nach dem privaten Repository `uroma-handy-logbuch`.
+Die App fragt direkt die GitHub-Schnittstelle nach dem privaten Logbuch-Verzeichnis (bei Uroma `uroma-handy-logbuch`).
 In diesem Ordner stehen keine Daten, Schlüssel, Nummern oder Codes. Beides trägt jede Person selbst auf ihrem
 Gerät ein, dort bleibt es auch (localStorage). Das Logbuch wird nie gespeichert, nur angezeigt.
 
@@ -83,6 +100,8 @@ Websuche. Befehle ans Handy kann er nicht schicken. Das Gespräch bleibt im Arbe
                               # Claude (Schlüssel dort: sk-ant-test, kostet nichts) und Google mit erfundenen
                               # Kontakten. Die erste Anmeldung landet absichtlich im falschen Konto.
                               # Befehle landen dabei NICHT beim echten Handy.
+    # …/?test&neu: Einrichtung wie eine andere Familie. Schlüssel „fremd“ (ein Verzeichnis, noch kein Logbuch),
+    # „viele“ (Auswahl), „kaputt“ (ungültig). Die Einstellungsdatei liegt dabei nur im Arbeitsspeicher.
 
 Ändert sich das Format im Logbuch (App) oder kommt ein Fernbefehl dazu: `logik.js` anpassen
 (`zustand`, `kategorie`, `BEFEHLE`) und `test/logik.test.mjs` ergänzen.
