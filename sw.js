@@ -2,7 +2,7 @@
 // Immer zuerst das Netz fragen: So kommen Änderungen sofort an.
 const SPEICHER = 'uroma-familie';
 const DATEIEN = ['./', 'index.html', 'stil.css', 'app.js', 'logik.js', 'github.js', 'diagramm.js', 'beispiel.js', 'assistent.js', 'hilfe.js', 'google.js',
-  'manifest.webmanifest', 'symbol-180.png', 'symbol-192.png', 'symbol-512.png'];
+  'manifest.webmanifest', 'symbol-180.png', 'symbol-192.png', 'symbol-512.png', 'symbol-maskable-192.png', 'symbol-maskable-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SPEICHER).then((c) => c.addAll(DATEIEN)).then(() => self.skipWaiting()));

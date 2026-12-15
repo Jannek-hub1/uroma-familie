@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<!-- Für Android: Der Launcher schneidet rund oder eckig zu, deshalb liegt das Handy kleiner in der Mitte (sichere Zone). -->
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7ddb70"/><stop offset="1" stop-color="#2f9a3a"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#g)"/>
+<g transform="translate(256 256) scale(0.72) translate(-256 -256)">
+<rect x="150" y="76" width="212" height="360" rx="40" fill="#ffffff"/>
+<rect x="226" y="398" width="60" height="10" rx="5" fill="#b9c6ba"/>
+<path d="M256 330C196 288 182 258 182 230a38 38 0 0 1 74-13 38 38 0 0 1 74 13c0 28-14 58-74 100z" fill="#2f9a3a"/>
+</g>
+</svg>

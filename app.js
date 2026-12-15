@@ -14,6 +14,11 @@ const REPO_URSPRUNG = 'Jannek-hub1/uroma-handy-logbuch';
 const TAGE_VERLAUF = 7;
 const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const ALS_APP = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const ANDROID = /Android/.test(navigator.userAgent);
+/** Android/Chrome: Angebot zum Installieren, kommt nur, wenn die App noch nicht installiert ist. */
+let installieren = null;
+addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); installieren = ev; if (!quelle) zeichnen(); });
+addEventListener('appinstalled', () => { installieren = null; hinweis('Installiert. Du findest „Uroma“ jetzt auf dem Startbildschirm.'); zeichnen(); });
 
 // --- Einstellungen: bleiben nur auf diesem Gerät ------------------------------
 
@@ -758,6 +763,10 @@ function willkommen() {
     h('h1', {}, 'Uroma-Familie'),
     h('p', {}, 'Sehen, ob es dem Uroma-Handy gut geht, und aus der Ferne helfen.'),
     IPHONE && !ALS_APP ? karte('Zuerst auf den Home-Bildschirm', h('p', {}, 'Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Öffne die App danach von dort und trag den Schlüssel erst dann ein. Safari und die App merken sich Dinge getrennt.')) : null,
+    ANDROID && !ALS_APP ? karte('Auf den Startbildschirm legen',
+      installieren ? h('button', { klasse: 'knopf', klick: async () => { const e = installieren; installieren = null; await e.prompt(); zeichnen(); } }, bild('haken'), 'App installieren')
+        : h('p', {}, 'Tippe in Chrome oben rechts auf die drei Punkte ⋮ und dann auf „Zum Startbildschirm hinzufügen“ und „Installieren“.'),
+      h('p', { klasse: 'leise' }, 'Öffne die App danach vom Startbildschirm und trag den Schlüssel erst dort ein.')) : null,
     karte(null, h('p', {}, 'Füg den Schlüssel ein, den du bekommen hast. Das Verzeichnis mit dem Logbuch sucht die App dann selbst.'), schluesselFormular()),
     h('button', { klasse: 'textknopf', klick: () => { einst.beispiel = true; merken(); verbinden(); seite = 'uebersicht'; zeichnen(); laden(); } }, 'Erst mit Beispieldaten ansehen'));
 }

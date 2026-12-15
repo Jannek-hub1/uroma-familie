@@ -49,6 +49,12 @@ GitHub → Settings → Developer settings → Personal access tokens → **Fine
 Auf dem iPhone zuerst in Safari „Zum Home-Bildschirm“, dann die App von dort öffnen und erst dort den Schlüssel
 eintragen: Safari und die App auf dem Home-Bildschirm haben getrennte Speicher.
 
+Auf Android in **Chrome** öffnen, dann oben rechts ⋮ → „Zum Startbildschirm hinzufügen“ → „Installieren“ (bietet
+Chrome es von selbst an, steht auf der Startseite der App ein Knopf „App installieren“). Danach die App vom
+Startbildschirm öffnen und dort den Schlüssel eintragen. Weck-SMS und RustDesk-Knopf funktionieren auch auf
+Android (RustDesk aus dem Play Store). Das Symbol gibt es für Android extra mit Rand (`symbol-maskable.svg`), weil
+der Startbildschirm es rund oder eckig zuschneidet. Zum Neu-Erzeugen der PNGs: macOS, `swift` mit NSImage.
+
 ## Uromas Kontakte
 
 Die Familien-App spricht direkt mit Google (People API). Wer Kontakte ändern will, meldet sich in der App mit
