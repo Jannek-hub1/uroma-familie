@@ -70,9 +70,11 @@ export class Beispiel {
   async letzterKontakt() { return berlin() - 9 * 60e3; }
   async meldungen() {
     const j = berlin();
-    return { offen: [], berichte: [{ nr: 1, titel: 'Logbuch-Analyse (Beispiel) 🟢', zeit: j - TAG,
+    const offen = this.abgehakt ? [] : [{ nr: 2, titel: 'Fehler (Beispiel)', zeit: j - TAG, text: 'Im Logbuch ist aufgefallen:\n\n- **15:54 Uhr** – Foto machen: Kamera war schon zu.' }];
+    return { offen, berichte: [{ nr: 1, titel: 'Logbuch-Analyse (Beispiel) 🟢', zeit: j - TAG,
       text: '## Kurz gesagt\nAlles ruhig, das Handy läuft **zuverlässig**.\n\n- Jeden Tag benutzt\n- Akku nie unter 40 %' }] };
   }
+  async meldungErledigt() { this.abgehakt = true; }
   async wuensche() { return [...this.zettel].map(([n, t]) => wunschLesen(n, t)).sort((a, b) => b.zeit - a.zeit); }
   async wunschSchicken(w) { const zeit = berlin(); this.zettel.set(wunschName(zeit, 'n' + this.zettel.size), wunschText({ ...w, zeit })); }
   async wunschErledigt(name, erledigt) { this.zettel.set(name, wunschStatus(this.zettel.get(name), !erledigt)); }

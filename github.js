@@ -1,5 +1,5 @@
 // Verbindung zum privaten Logbuch-Repository. Der Schlüssel kommt aus den Einstellungen dieses Geräts.
-import { berlin, befehlAnhaengen, googleEinstellungLesen, personLesen, PERSON_DATEI, wunschLesen, wunschName, wunschStatus, wunschText, WUNSCH_DATEI } from './logik.js';
+import { berlin, befehlAnhaengen, googleEinstellungLesen, personLesen, PERSON_DATEI, schliesstVonSelbst, wunschLesen, wunschName, wunschStatus, wunschText, WUNSCH_DATEI } from './logik.js';
 
 const LOKAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 /** Zum Ausprobieren am Mac: http://localhost:8123/?test fragt test/server.mjs statt GitHub. */
@@ -90,8 +90,18 @@ export class GitHub {
   async meldungen() {
     const hole = (label, state, n) => this.rufe(`/repos/${this.repo}/issues?labels=${label}&state=${state}&per_page=${n}`);
     const [offen, berichte] = await Promise.all([hole('logbuch-pruefung', 'open', 20), hole('logbuch-analyse', 'all', 3)]);
-    const kurz = (i) => ({ nr: i.number, titel: i.title.replace(/^[^:]{1,50}Handy:\s*/, ''), text: i.body || '', zeit: berlin(new Date(i.created_at)) });
+    const kurz = (i) => ({ nr: i.number, titel: i.title.replace(/^[^:]{1,50}Handy:\s*/, ''), text: i.body || '', zeit: berlin(new Date(i.created_at)), vonSelbst: schliesstVonSelbst(i.body) });
     return { offen: offen.map(kurz), berichte: berichte.map(kurz) };
+  }
+
+  /** Meldung abhaken: schließt das Issue. Braucht beim Schlüssel „Issues: Read and write“. */
+  async meldungErledigt(nr) {
+    try {
+      await this.rufe(`/repos/${this.repo}/issues/${nr}`, { methode: 'PATCH', daten: { state: 'closed', state_reason: 'completed' } });
+    } catch (e) {
+      if (e.code === 403) throw new Fehler(403, 'Dein Schlüssel darf Meldungen nur lesen. Zum Abhaken braucht er bei GitHub „Issues: Read and write“.');
+      throw e;
+    }
   }
 
   /** Anleitungen für den Assistenten (wissen.sh im Logbuch-Repository). Fehlt eine, geht es ohne. */

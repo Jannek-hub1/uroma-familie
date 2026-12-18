@@ -4,6 +4,8 @@ Web-App für die Familie: Sehen, ob es dem Uroma-Handy gut geht, Logbuch lesen, 
 Läuft auf iPhone und Android, wird auf den Home-Bildschirm gelegt. Kein Server, keine fremden Bibliotheken.
 
 - **Übersicht:** Ampel, Akku, Klingelton, letzte Benutzung, Anrufe, RustDesk, offene Meldungen, Berichte, Version
+  Offene Meldungen lassen sich dort mit „Erledigt“ abhaken (schließt das Issue, für alle). Meldungen über einen
+  Zustand, z. B. „lange nicht benutzt“, schließen sich von selbst und haben deshalb keinen Knopf
 - **Logbuch:** Tag wählen, filtern, suchen
 - **Fernwartung:** Weck-SMS, RustDesk, Befehle über Internet (wie `befehl.sh`) oder per SMS
 - **Verlauf:** Akku, Empfangsstärke, Ausfälle von Telefonnetz und mobilen Daten, Display-Zeit, Anrufe
@@ -43,7 +45,8 @@ Gerät ein, dort bleibt es auch (localStorage). Das Logbuch wird nie gespeichert
 
 GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate:
 - Repository access: **Only select repositories** → nur `uroma-handy-logbuch`
-- Permissions: **Contents** = Read and write (nur lesen: Read-only, dann gehen keine Befehle), **Issues** = Read-only
+- Permissions: **Contents** = Read and write (nur lesen: Read-only, dann gehen keine Befehle), **Issues** = Read and write
+  (nur lesen: Read-only, dann lassen sich offene Meldungen nicht abhaken)
 - Ein Schlüssel je Person, mit dem Namen der Person. Handy verloren → genau diesen Schlüssel löschen.
 
 Auf dem iPhone zuerst in Safari „Zum Home-Bildschirm“, dann die App von dort öffnen und erst dort den Schlüssel

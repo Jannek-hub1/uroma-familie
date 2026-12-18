@@ -195,6 +195,12 @@ export function auffaelligkeiten({ z, kontakt, jetzt, heute, meldungen, P = pers
   return a;
 }
 
+/**
+ * Meldungen über einen Zustand (z. B. „lange nicht benutzt“) schließt die stündliche Prüfung selbst, sobald es wieder
+ * passt. Von Hand geschlossen käme nach einer Stunde dieselbe Meldung neu, deshalb kein „Erledigt“-Knopf.
+ */
+export const schliesstVonSelbst = (text) => /<!--\s*zustand:/.test(text || '');
+
 /** Akku-Punkte für die Kurve. */
 /** „… · Empfang 3 von 4 (4G, -98 dBm) · …“ – steht seit Version 26 in der stündlichen Zeile. */
 function empfangAus(e) {

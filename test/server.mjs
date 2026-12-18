@@ -14,6 +14,7 @@ const LOG = process.env.LOGBUCH || path.join(os.homedir(), 'uroma-handy-logbuch'
 const TYP = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
 const sha = (t) => createHash('sha1').update(t).digest('hex');
 const zettel = new Map(); // wuensche/, nur im Arbeitsspeicher
+const geschlossen = new Set(); // abgehakte Meldungen
 let befehle = fs.readFileSync(path.join(LOG, 'befehle/handy.txt'), 'utf8');
 
 // Spielt Claude nach: erst ein Werkzeug, dann eine Antwort. Prüft dabei, ob die Anfrage stimmig ist. Kostet nichts.
@@ -150,8 +151,18 @@ function api(req, p, frage, koerper) {
   if (m[1] === 'issues') {
     const l = frage.get('labels');
     return [200, l === 'logbuch-pruefung'
-      ? [{ number: 1, title: 'Uroma-Handy: Testmeldung', created_at: new Date(Date.now() - 864e5).toISOString(), body: '@niemand\n\n- **10:00** Testmeldung mit `Code` und <b>HTML</b>' }]
+      ? [{ number: 3, title: 'Uromas Handy wurde heute lange nicht benutzt', created_at: new Date().toISOString(), body: '@niemand Seit 7 Std.\n\n<!-- zustand:unbenutzt -->' },
+        { number: 4, title: 'Uroma-Handy: Nur lesen', created_at: new Date().toISOString(), body: 'Abhaken wird hier abgelehnt (Schlüssel ohne Recht).' },
+        { number: 1, title: 'Uroma-Handy: Testmeldung', created_at: new Date(Date.now() - 864e5).toISOString(), body: '@niemand\n\n- **10:00** Testmeldung mit `Code` und <b>HTML</b>' }].filter((i) => !geschlossen.has(i.number))
       : [{ number: 2, title: 'Logbuch-Analyse (Test)', created_at: new Date().toISOString(), body: '## Kurz\nAlles **gut**.' }]];
+  }
+  const meldung = /^issues\/(\d+)$/.exec(m[1]);
+  if (meldung && req.method === 'PATCH') {
+    if (meldung[1] === '4') return [403, {}];
+    if (JSON.parse(koerper).state !== 'closed') return [422, {}];
+    geschlossen.add(+meldung[1]);
+    console.log('PATCH Meldung', meldung[1], koerper);
+    return [200, {}];
   }
   if (m[1] === 'contents/familie/google.txt') return [200, `# Testzugang\nclient_id: ${GOOGLE_ID}\nkonto: ${UROMA}\n`];
   if (m[1] === 'releases/latest') return [200, { name: 'Version 24', published_at: '2026-12-08T17:59:28Z', body: '' }];

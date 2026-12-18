@@ -203,3 +203,9 @@ test('Hilfe und Ampel passen sich an die Person an', async () => {
   const a = L.auffaelligkeiten({ z, kontakt: null, jetzt: 0, heute: null, meldungen: [], P: er });
   assert.equal(a[0].text, 'Anrufe überhört er dann vielleicht.');
 });
+
+test('Nur Meldungen über ein Ereignis lassen sich abhaken', () => {
+  assert.equal(L.schliesstVonSelbst('Seit 7 Std.\n<!-- zustand:unbenutzt -->'), true);
+  assert.equal(L.schliesstVonSelbst('- Fehler: Foto machen <!-- ereignis:64ed1067a777 -->'), false);
+  assert.equal(L.schliesstVonSelbst(undefined), false);
+});
