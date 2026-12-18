@@ -272,6 +272,7 @@ export const BEFEHLE = [
   { name: 'wach', titel: 'Bildschirm einschalten', text: 'Danach ist RustDesk wieder erreichbar' },
   { name: 'logbuch', titel: 'Logbuch hochladen', text: 'Den neuesten Stand sofort holen' },
   { name: 'update', titel: 'Nach Update suchen', text: 'Installiert eine neue Version sofort' },
+  { name: 'cds', titel: 'CDs laden', text: 'Neue sofort holen, sonst nachts' },
   { name: 'neustart', titel: 'Handy neu starten', text: 'Nie während eines Anrufs', fragen: 'Das Handy wirklich neu starten? Es ist dann etwa 1 Minute nicht erreichbar.' },
 ];
 
@@ -298,7 +299,8 @@ export function befehlAnhaengen(inhalt, befehl, jetzt) {
 export function befehlErgebnis(eintraege, nr, befehl) {
   const i = eintraege.findIndex((e) => e.text.startsWith(`Fernwartung (Logbuch-Repository Nr. ${nr}):`));
   if (i < 0) return null;
-  const antwort = eintraege.slice(i + 1).find((e) => e.text.startsWith(`Fernwartung ${befehl}:`) && e.zeit - eintraege[i].zeit < 10 * 60e3);
+  const frist = befehl === 'cds' ? 30 : 10; // eine CD laden dauert über mobile Daten ein paar Minuten
+  const antwort = eintraege.slice(i + 1).find((e) => e.text.startsWith(`Fernwartung ${befehl}:`) && e.zeit - eintraege[i].zeit < frist * 60e3);
   return { zeit: eintraege[i].zeit, text: antwort ? antwort.text.replace(/^Fernwartung \S+:\s*/, '') : null };
 }
 

@@ -74,6 +74,9 @@ test('Befehle: Nummer zählt weiter, Format wie befehl.sh, Ergebnis wird gefunde
   const log = lies('20:20:21|i|Fernwartung (Logbuch-Repository Nr. 3): wach\n20:20:41|i|Fernwartung wach: Bildschirm ist an. Akku 80 %');
   assert.equal(L.befehlErgebnis(log, 3, 'wach').text, 'Bildschirm ist an. Akku 80 %');
   assert.equal(L.befehlErgebnis(log, 4, 'wach'), null);
+  assert.match(L.befehlAnhaengen(datei, 'cds', 0).inhalt, /\n3 cds   # /);
+  const cds = lies('20:20:21|i|Fernwartung (Logbuch-Repository Nr. 3): cds\n20:38:00|i|Fernwartung cds: Geladen: Beispiel (16 Lieder, 86 MB).');
+  assert.equal(L.befehlErgebnis(cds, 3, 'cds').text, 'Geladen: Beispiel (16 Lieder, 86 MB).');
 });
 
 test('SMS-Link für iPhone und Android', () => {
