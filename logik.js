@@ -190,7 +190,7 @@ export function auffaelligkeiten({ z, kontakt, jetzt, heute, meldungen, P = pers
   }
   if (meldungen?.length) {
     a.push({ stufe: 'gelb', titel: meldungen.length === 1 ? '1 offene Meldung' : `${meldungen.length} offene Meldungen`,
-      text: 'Von der stündlichen Prüfung, siehe unten.' });
+      text: 'Von der stündlichen Prüfung.', ziel: 'meldungen' });
   }
   return a;
 }

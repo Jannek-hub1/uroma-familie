@@ -255,7 +255,8 @@ function uebersicht() {
     h('div', { klasse: 'ampel-kopf' }, bild(probleme.length ? 'achtung' : 'haken'),
       h('strong', {}, rot ? 'Bitte kümmern' : probleme.length ? 'Kleinigkeiten' : 'Alles in Ordnung')),
     probleme.length ? h('ul', {}, probleme.map((p) => h('li', { klasse: p.stufe }, h('strong', {}, p.titel), h('span', {}, p.text),
-      p.hilfe && h('button', { klasse: 'textknopf', klick: () => { hilfeOffen = p.hilfe; gehe('hilfe'); } }, 'Was tun?')))) : null);
+      p.hilfe && h('button', { klasse: 'textknopf', klick: () => { hilfeOffen = p.hilfe; gehe('hilfe'); } }, 'Was tun?'),
+      p.ziel === 'meldungen' && h('button', { klasse: 'textknopf ganz', klick: zuDenMeldungen }, 'Ansehen und abhaken')))) : null);
 
   const feld = (symbol, name, wert, unter) => h('div', { klasse: 'feld' }, h('div', { klasse: 'feld-name' }, bild(symbol), name), h('div', { klasse: 'feld-wert' }, wert), unter && h('div', { klasse: 'leise' }, unter));
   const anrufe = heute.eingehend + heute.ausgehend;
@@ -274,19 +275,27 @@ function uebersicht() {
     wege,
     felder,
     letzte.length ? karte('Zuletzt passiert', h('ul', { klasse: 'zeilen' }, letzte.map(zeile)), h('button', { klasse: 'textknopf', klick: () => gehe('logbuch') }, 'Zum Logbuch')) : null,
-    offen.length ? karte('Offene Meldungen', offen.map((m) => aufklapp(m, m.vonSelbst ? h('p', { klasse: 'leise' }, 'Verschwindet von selbst, sobald es wieder in Ordnung ist.')
-      : h('button', { klasse: 'knopf zweit', disabled: abgehakt === m.nr, klick: () => meldungAbhaken(m) }, bild('haken'), abgehakt === m.nr ? 'Wird abgehakt …' : 'Erledigt')))) : null,
+    offen.length ? h('section', { klasse: 'karte', id: 'meldungen', tabindex: '-1' }, h('h2', {}, 'Offene Meldungen'), offen.map((m) => h('div', { klasse: 'meldung-zeile' }, aufklapp(m),
+      m.vonSelbst ? h('p', { klasse: 'leise' }, 'Verschwindet von selbst, sobald es wieder in Ordnung ist.')
+        : h('button', { klasse: 'knopf zweit', disabled: abgehakt === m.nr, 'aria-label': `Erledigt: ${m.titel}`, klick: () => meldungAbhaken(m) }, bild('haken'), abgehakt === m.nr ? 'Wird abgehakt …' : 'Erledigt')))) : null,
     daten.meldungen?.berichte.length ? karte('Berichte', daten.meldungen.berichte.map((m) => aufklapp(m))) : null,
     karte('App-Version', h('p', {}, version ? `Auf dem Handy läuft Version ${version}.` : 'Version auf dem Handy: seit einer Woche kein Neustart, daher unbekannt.'),
       neu && h('p', { klasse: 'leise' }, neu.nr === version ? 'Das ist die neueste.' : `Neueste: Version ${neu.nr}, veröffentlicht ${L.wann(neu.zeit, jetzt)} Uhr.`)),
   ];
 }
 
+/** Von der Ampel oben zur Karte „Offene Meldungen“ weiter unten. */
+function zuDenMeldungen() {
+  const k = document.getElementById('meldungen');
+  k?.scrollIntoView({ block: 'start' });
+  k?.focus({ preventScroll: true });
+}
+
 /** Offene Meldung abhaken. Danach ist sie für die ganze Familie weg (auf GitHub steht sie weiter unter „Closed“). */
 let abgehakt = null;
 async function meldungAbhaken(m) {
   if (abgehakt) return;
-  abgehakt = m.nr; meldungOffen = m.nr; zeichnen();
+  abgehakt = m.nr; zeichnen();
   const d = daten;
   try {
     await quelle.meldungErledigt(m.nr);
@@ -299,7 +308,7 @@ async function meldungAbhaken(m) {
 
 // Welche Meldung ist aufgeklappt? Gemerkt, damit sie beim Neuzeichnen nicht zuklappt.
 let meldungOffen = null;
-const aufklapp = (m, unten = null) => h('details', { klasse: 'aufklapp', open: m.nr === meldungOffen, beiToggle: (ev) => { if (ev.target.open) meldungOffen = m.nr; else if (meldungOffen === m.nr) meldungOffen = null; } }, h('summary', {}, h('span', {}, m.titel), h('span', { klasse: 'leise' }, L.kurzDatum(L.datumText(m.zeit)))), formatiert(m.text), unten);
+const aufklapp = (m) => h('details', { klasse: 'aufklapp', open: m.nr === meldungOffen, beiToggle: (ev) => { if (ev.target.open) meldungOffen = m.nr; else if (meldungOffen === m.nr) meldungOffen = null; } }, h('summary', {}, h('span', {}, m.titel), h('span', { klasse: 'leise' }, L.kurzDatum(L.datumText(m.zeit)))), formatiert(m.text));
 const platzhalter = () => h('div', { klasse: 'platzhalter', 'aria-hidden': 'true' }, h('div'), h('div'), h('div'));
 
 const KAT = {

@@ -4,7 +4,7 @@ Web-App für die Familie: Sehen, ob es dem Uroma-Handy gut geht, Logbuch lesen, 
 Läuft auf iPhone und Android, wird auf den Home-Bildschirm gelegt. Kein Server, keine fremden Bibliotheken.
 
 - **Übersicht:** Ampel, Akku, Klingelton, letzte Benutzung, Anrufe, RustDesk, offene Meldungen, Berichte, Version
-  Offene Meldungen lassen sich dort mit „Erledigt“ abhaken (schließt das Issue, für alle). Meldungen über einen
+  In der Ampel auf „… offene Meldungen“ tippen führt dorthin. Offene Meldungen lassen sich mit „Erledigt“ abhaken (schließt das Issue, für alle). Meldungen über einen
   Zustand, z. B. „lange nicht benutzt“, schließen sich von selbst und haben deshalb keinen Knopf
 - **Logbuch:** Tag wählen, filtern, suchen
 - **Fernwartung:** Weck-SMS, RustDesk, Befehle über Internet (wie `befehl.sh`) oder per SMS
